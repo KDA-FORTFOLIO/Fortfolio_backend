@@ -52,8 +52,8 @@ async def load_stocks(
 ) -> dict[str, int]:
     """Upsert KRX rows, then manual rows on top (a manual row wins).
 
-    prune=True deletes KRX-sourced stocks missing from the new CSV (delisted).
-    Manual rows are never pruned.
+    prune=True deletes stocks in neither file: delisted KRX stocks and manual
+    rows removed from the overrides file.
     """
     merged = {row["symbol"]: row for row in read_rows(krx_csv, "krx")}
     manual = read_rows(overrides_csv, "manual") if overrides_csv and overrides_csv.exists() else []
@@ -73,7 +73,7 @@ async def load_stocks(
 
     pruned = 0
     if prune:
-        stale = [s for s, stock in existing.items() if stock.source == "krx" and s not in merged]
+        stale = [s for s in existing if s not in merged]
         if stale:
             await session.execute(delete(Stock).where(Stock.symbol.in_(stale)))
         pruned = len(stale)

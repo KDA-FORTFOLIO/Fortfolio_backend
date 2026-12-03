@@ -23,8 +23,8 @@ class Stock(Base):
     """Stock master: which KRICS sector and group a symbol belongs to.
 
     source "krx": loaded from KRX's published classification (KOSPI/KOSDAQ).
-    source "manual": our own call, for foreign stocks KRICS does not cover or
-    to correct a domestic one; a manual row wins over the KRX row.
+    source "manual": our own call from app/data/stock_sector_overrides.csv, to
+    correct a domestic stock (or, later, a foreign one); it wins over the KRX row.
     """
 
     __tablename__ = "stocks"

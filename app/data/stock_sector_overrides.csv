@@ -1,11 +1,1 @@
 symbol,name,market,group_code,classified_on
-AAPL,애플,NASDAQ,5020,
-AMZN,아마존,NASDAQ,7020,
-GOOGL,알파벳,NASDAQ,9020,
-JNJ,존슨앤드존슨,NYSE,8020,
-META,메타,NASDAQ,9020,
-MSFT,마이크로소프트,NASDAQ,5010,
-NVDA,엔비디아,NASDAQ,5030,
-PFE,화이자,NYSE,8020,
-TSLA,테슬라,NASDAQ,4010,
-TSM,TSMC,NYSE,5030,

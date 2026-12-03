@@ -107,7 +107,7 @@ python -m app.krics fetch          # KRX index site -> app/data/krics_stocks.csv
 python -m app.krics load --prune   # CSV + app/data/stock_sector_overrides.csv -> stocks
 ```
 
-KRICS covers domestic listings only. Foreign stocks (Pfizer, Apple, ...) and any correction go in `app/data/stock_sector_overrides.csv` with one of the 24 group codes; a manual row wins over the KRX row. KRX reclassifies every April: fetch again, review the CSV diff in a pull request, then load.
+KRICS covers domestic listings only, and foreign stocks and ETFs are left out for now. A correction (or, later, a foreign stock) goes in `app/data/stock_sector_overrides.csv` with one of the 24 group codes; a manual row wins over the KRX row, and `--prune` deletes rows taken out of either file. KRX reclassifies every April: fetch again, review the CSV diff in a pull request, then load.
 
 ## Database
 

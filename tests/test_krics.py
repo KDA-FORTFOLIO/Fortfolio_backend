@@ -42,8 +42,7 @@ def test_to_records_maps_market():
 
 
 def test_overrides_file_is_valid():
-    rows = read_rows(DEFAULT_OVERRIDES_PATH, "manual")
-    assert {r["symbol"]: r["group_code"] for r in rows}["PFE"] == "8020"
+    read_rows(DEFAULT_OVERRIDES_PATH, "manual")
 
 
 def test_read_rows_rejects_unknown_group(tmp_path):
@@ -87,4 +86,14 @@ async def test_load_upserts_and_manual_wins(tmp_path):
     assert (stocks["005930"].sector.name, stocks["005930"].group.name) == ("정보기술", "반도체 및 디스플레이")
     assert (stocks["068270"].group_code, stocks["068270"].source) == ("8010", "manual")
     assert stocks["PFE"].group.slug == "pharma_bio"
+
+    # A manual row taken out of the overrides file is pruned; 068270 falls back to KRX.
+    manual.write_text(header, encoding="utf-8")
+    async with sessions() as session:
+        third = await load_stocks(session, krx, manual, prune=True)
+    assert third == {"total": 2, "manual": 0, "inserted": 0, "updated": 1, "pruned": 1}
+    async with sessions() as session:
+        stocks = {s.symbol: s for s in (await session.scalars(select(Stock))).unique()}
+    assert set(stocks) == {"005930", "068270"}
+    assert (stocks["068270"].group_code, stocks["068270"].source) == ("8020", "krx")
     await engine.dispose()
