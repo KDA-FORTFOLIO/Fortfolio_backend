@@ -6,14 +6,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import api_router
 from app.core.config import settings
 from app.db.session import engine
+from app.prices import build_price_service
 from app.stress.bundle import get_bundle
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     # Fail the deploy, not the first attack, if the published bundle is invalid.
     get_bundle()
+    # Without Kiwoom keys the API still runs; /prices answers 503.
+    app.state.prices = build_price_service()
+    if app.state.prices is not None:
+        app.state.prices.start()
     yield
+    if app.state.prices is not None:
+        await app.state.prices.aclose()
     await engine.dispose()
 
 

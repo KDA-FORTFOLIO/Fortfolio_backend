@@ -1,5 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # local: developer machine. development: shared deployed dev server (test users).
@@ -15,6 +17,13 @@ class Settings(BaseSettings):
     database_ssl: bool = False
     cors_origins: list[str] = ["http://localhost:8081", "http://localhost:19006"]
     stress_bundle_path: Path | None = None
+    # Kiwoom REST API. mock = 모의투자 server, live = 실전. Prices are read only;
+    # the game never places orders with Kiwoom.
+    kiwoom_mode: Literal["mock", "live"] = "mock"
+    kiwoom_app_key: SecretStr | None = None
+    kiwoom_secret_key: SecretStr | None = None
+    # Keep one websocket open for 0B (주식체결) ticks of the symbols the app has priced.
+    kiwoom_realtime: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -34,6 +43,12 @@ class Settings(BaseSettings):
             if url.startswith(prefix):
                 return "postgresql+asyncpg://" + url[len(prefix):]
         return url
+
+    @property
+    def kiwoom_credentials(self) -> tuple[str, str] | None:
+        app_key = self.kiwoom_app_key.get_secret_value().strip() if self.kiwoom_app_key else ""
+        secret_key = self.kiwoom_secret_key.get_secret_value().strip() if self.kiwoom_secret_key else ""
+        return (app_key, secret_key) if app_key and secret_key else None
 
     @property
     def database_connect_args(self) -> dict:
