@@ -1,0 +1,457 @@
+{
+  "analysis_version": "draft-2026-12-03",
+  "notes": "스트레스테스트_전체정리.md(2026-12-03)의 표를 옮긴 초안. 충격 표의 변화율(%)은 ln(1+x)로 변환, 금리는 %p 그대로. 민감도는 소수 둘째 자리 반올림값. 잔차 표·민감도 공분산·시장 대체 모델·3층 값은 아직 없음: 흔들림은 월 σ×√T 정규분포로 대신하고, 모델에 없는 종목은 피해 0으로 처리한다.",
+  "factors": [
+    {
+      "code": "rate",
+      "name": "금리",
+      "sensitivity_label": "금리",
+      "unit": "pp",
+      "up_label": "금리 상승",
+      "down_label": "금리 하락"
+    },
+    {
+      "code": "nasdaq",
+      "name": "나스닥",
+      "sensitivity_label": "나스닥",
+      "unit": "log",
+      "up_label": "나스닥 상승",
+      "down_label": "나스닥 하락"
+    },
+    {
+      "code": "usdkrw",
+      "name": "원/달러",
+      "sensitivity_label": "환율",
+      "unit": "log",
+      "up_label": "원화 약세",
+      "down_label": "원화 강세"
+    },
+    {
+      "code": "oil",
+      "name": "유가",
+      "sensitivity_label": "유가",
+      "unit": "log",
+      "up_label": "유가 상승",
+      "down_label": "유가 하락"
+    },
+    {
+      "code": "kr",
+      "name": "한국 고유",
+      "sensitivity_label": "한국 고유 요인",
+      "unit": "log",
+      "up_label": "국내 고유 호재",
+      "down_label": "국내 고유 악재"
+    }
+  ],
+  "params": {
+    "game_noise_scale": 1.0,
+    "serious_simulations": 10000
+  },
+  "residual_months": [],
+  "stocks": {
+    "005930": {
+      "name": "삼성전자",
+      "sector": "반도체",
+      "betas": {
+        "rate": -0.02,
+        "nasdaq": 0.47,
+        "usdkrw": -0.09,
+        "oil": 0.05,
+        "kr": 0.86
+      },
+      "sigma": 0.057
+    },
+    "000660": {
+      "name": "SK하이닉스",
+      "sector": "반도체",
+      "betas": {
+        "rate": -0.0,
+        "nasdaq": 0.79,
+        "usdkrw": -0.14,
+        "oil": 0.11,
+        "kr": 1.14
+      },
+      "sigma": 0.094
+    },
+    "035420": {
+      "name": "NAVER",
+      "sector": "인터넷",
+      "betas": {
+        "rate": -0.05,
+        "nasdaq": 0.6,
+        "usdkrw": -0.35,
+        "oil": 0.09,
+        "kr": 0.62
+      },
+      "sigma": 0.081
+    },
+    "035720": {
+      "name": "카카오",
+      "sector": "인터넷",
+      "betas": {
+        "rate": -0.13,
+        "nasdaq": 0.88,
+        "usdkrw": -0.26,
+        "oil": 0.13,
+        "kr": 0.45
+      },
+      "sigma": 0.099
+    },
+    "006400": {
+      "name": "삼성SDI",
+      "sector": "2차전지",
+      "betas": {
+        "rate": -0.05,
+        "nasdaq": 0.63,
+        "usdkrw": -0.01,
+        "oil": 0.17,
+        "kr": 0.76
+      },
+      "sigma": 0.094
+    },
+    "005380": {
+      "name": "현대차",
+      "sector": "자동차",
+      "betas": {
+        "rate": 0.01,
+        "nasdaq": 0.58,
+        "usdkrw": 0.03,
+        "oil": 0.13,
+        "kr": 0.87
+      },
+      "sigma": 0.07400000000000001
+    },
+    "000270": {
+      "name": "기아",
+      "sector": "자동차",
+      "betas": {
+        "rate": 0.02,
+        "nasdaq": 0.55,
+        "usdkrw": -0.13,
+        "oil": 0.17,
+        "kr": 0.88
+      },
+      "sigma": 0.083
+    },
+    "010950": {
+      "name": "S-Oil",
+      "sector": "정유",
+      "betas": {
+        "rate": 0.03,
+        "nasdaq": 0.24,
+        "usdkrw": -0.59,
+        "oil": 0.1,
+        "kr": 0.95
+      },
+      "sigma": 0.077
+    },
+    "003490": {
+      "name": "대한항공",
+      "sector": "항공",
+      "betas": {
+        "rate": 0.01,
+        "nasdaq": 0.32,
+        "usdkrw": -0.81,
+        "oil": 0.03,
+        "kr": 1.1
+      },
+      "sigma": 0.079
+    },
+    "090430": {
+      "name": "아모레퍼시픽",
+      "sector": "화장품",
+      "betas": {
+        "rate": -0.03,
+        "nasdaq": 0.35,
+        "usdkrw": -0.43,
+        "oil": -0.08,
+        "kr": 1.1
+      },
+      "sigma": 0.102
+    },
+    "005490": {
+      "name": "POSCO홀딩스",
+      "sector": "철강",
+      "betas": {
+        "rate": -0.0,
+        "nasdaq": 0.37,
+        "usdkrw": -0.86,
+        "oil": 0.11,
+        "kr": 0.94
+      },
+      "sigma": 0.071
+    }
+  },
+  "sector_fallbacks": {},
+  "market_fallback": null,
+  "cards": [
+    {
+      "code": "tightening_shock",
+      "name": "긴축 쇼크",
+      "event_type": "chronic",
+      "summary": "물가 → 연준 급격한 인상 → 성장주 할인율↑",
+      "event": "물가가 잡히지 않자 연준이 금리를 빠르게 올림",
+      "rarity_text": "약 20년에 1번",
+      "baseline": {
+        "label": "2022년 긴축기",
+        "start": "2021-12-30",
+        "end": "2022-09-28"
+      },
+      "horizon_months": 9,
+      "shock": {
+        "rate": 2.42,
+        "nasdaq": -0.375421,
+        "usdkrw": 0.182322,
+        "oil": 0.088926,
+        "kr": -0.007025
+      },
+      "context": {
+        "vix_change_pct": 92,
+        "kospi_change_pct": -27.1
+      },
+      "extremity_top_pct": 0.78,
+      "causal_chain": [
+        {
+          "cause": "할인율 상승 → 먼 미래 이익의 현재 가치 하락",
+          "effect": "금리 +2.42%p, 나스닥 −31.3%"
+        },
+        {
+          "cause": "미국으로 돈이 몰림 → 달러 강세",
+          "effect": "원/달러 +20.0%"
+        },
+        {
+          "cause": "(참고) 물가 국면이라 원자재는 높게 유지",
+          "effect": "유가 +9.3%, 한국고유 −0.7%"
+        }
+      ],
+      "commentary": "금리가 빠르게 오르면서 먼 미래에 돈을 벌 것으로 기대되던 성장주의 가치가 크게 깎였습니다. 금리와 나스닥에 민감한 카카오·NAVER 건물이 가장 크게 무너졌고, 정유·자동차 건물은 상대적으로 버텼습니다.",
+      "sector_effects": []
+    },
+    {
+      "code": "financial_crisis",
+      "name": "금융위기",
+      "event_type": "acute",
+      "summary": "금융사 부도 → 신용 경색 → 침체",
+      "event": "대형 금융사가 파산하며 금융 시스템이 마비됨",
+      "rarity_text": "약 20년에 1번",
+      "baseline": {
+        "label": "2008년 9~10월 리먼 사태",
+        "start": "2008-09-12",
+        "end": "2008-10-24"
+      },
+      "horizon_months": 2,
+      "shock": {
+        "rate": -0.01,
+        "nasdaq": -0.34249,
+        "usdkrw": 0.238229,
+        "oil": -0.388608,
+        "kr": -0.162519
+      },
+      "context": {
+        "vix_change_pct": 178,
+        "kospi_change_pct": -36.5
+      },
+      "extremity_top_pct": 0.19,
+      "causal_chain": [
+        {
+          "cause": "신용 경색 → 경기 침체 공포",
+          "effect": "나스닥 −29.0%, VIX +178%"
+        },
+        {
+          "cause": "외국인이 신흥국에서 돈을 회수",
+          "effect": "원/달러 +26.9%, 한국고유 −15.0%"
+        },
+        {
+          "cause": "수요 붕괴 예상",
+          "effect": "유가 −32.2%"
+        },
+        {
+          "cause": "안전자산 쏠림과 경기 우려가 맞섬",
+          "effect": "금리 −0.01%p"
+        }
+      ],
+      "commentary": "대형 금융사가 무너지며 돈줄이 막혔습니다. 외국인이 한국 시장에서 대거 빠져나가 원화가 급락했고, 마을 전체가 크게 흔들렸습니다. 원화 약세에 약한 철강·항공 건물과 경기에 민감한 반도체 건물의 피해가 특히 컸습니다.",
+      "sector_effects": []
+    },
+    {
+      "code": "pandemic",
+      "name": "팬데믹",
+      "event_type": "acute",
+      "summary": "봉쇄 → 수요·공급 붕괴 → 공포",
+      "event": "전염병 확산으로 각국이 국경과 도시를 봉쇄",
+      "rarity_text": "약 20년에 1번",
+      "baseline": {
+        "label": "2020년 2~3월 코로나",
+        "start": "2020-02-19",
+        "end": "2020-03-19"
+      },
+      "horizon_months": 1,
+      "shock": {
+        "rate": -0.37,
+        "nasdaq": -0.331286,
+        "usdkrw": 0.044973,
+        "oil": -0.923819,
+        "kr": -0.162519
+      },
+      "context": {
+        "vix_change_pct": 416,
+        "kospi_change_pct": -34.1
+      },
+      "extremity_top_pct": 0.1,
+      "causal_chain": [
+        {
+          "cause": "이동·생산 중단 → 수요 급감",
+          "effect": "유가 −60.3% (사우디-러시아 증산 경쟁도 겹침)"
+        },
+        {
+          "cause": "공포 확산 → 위험자산 투매",
+          "effect": "나스닥 −28.2%, VIX +416%"
+        },
+        {
+          "cause": "외국인 이탈",
+          "effect": "원/달러 +4.6%, 한국고유 −15.0%"
+        },
+        {
+          "cause": "경기 부양 기대 → 금리 하락",
+          "effect": "금리 −0.37%p"
+        }
+      ],
+      "commentary": "전염병으로 도시와 국경이 닫히자 공포가 시장을 덮쳤습니다. 유가가 반 토막 나고 외국인이 빠져나가며 마을 전체가 무너졌습니다. 경기에 민감한 반도체·자동차·배터리 건물의 피해가 컸습니다.",
+      "sector_effects": []
+    },
+    {
+      "code": "war_outbreak",
+      "name": "전쟁 발발",
+      "event_type": "acute",
+      "summary": "분쟁 → 에너지 공급 차질 → 위험 회피",
+      "event": "산유국이 얽힌 지역에서 전쟁 발발",
+      "rarity_text": "약 10년에 1번",
+      "baseline": {
+        "label": "2022년 2~3월 러시아-우크라이나",
+        "start": "2022-02-23",
+        "end": "2022-03-08"
+      },
+      "horizon_months": 1,
+      "shock": {
+        "rate": -0.16,
+        "nasdaq": -0.041864,
+        "usdkrw": 0.028587,
+        "oil": 0.267734,
+        "kr": -0.026344
+      },
+      "context": {
+        "vix_change_pct": 27,
+        "kospi_change_pct": -3.6
+      },
+      "extremity_top_pct": 2.19,
+      "causal_chain": [
+        {
+          "cause": "원유·가스 공급 차질",
+          "effect": "유가 +30.7%"
+        },
+        {
+          "cause": "위험 회피 → 외국인 자금 이탈",
+          "effect": "원/달러 +2.9%, 한국고유 −2.6%, VIX +27%"
+        },
+        {
+          "cause": "위험자산 매도",
+          "effect": "나스닥 −4.1%"
+        },
+        {
+          "cause": "안전자산 쏠림",
+          "effect": "금리 −0.16%p"
+        }
+      ],
+      "commentary": "전쟁으로 원유 공급이 막힐 거라는 공포에 유가가 치솟고, 외국인이 빠져나가며 원화가 약해졌습니다. 마을 전체의 피해는 크지 않았지만, 환율에 민감한 항공·화장품 건물이 흔들렸습니다.",
+      "sector_effects": []
+    },
+    {
+      "code": "supply_oil_shock",
+      "name": "공급발 유가 쇼크",
+      "event_type": "chronic",
+      "summary": "감산 → 비용 인플레 → 스태그플레이션",
+      "event": "산유국 감산과 공급 부족으로 유가가 사상 최고치로 치솟음",
+      "rarity_text": "약 6년에 1번",
+      "baseline": {
+        "label": "2008년 상반기",
+        "start": "2007-12-28",
+        "end": "2008-07-04"
+      },
+      "horizon_months": 6,
+      "shock": {
+        "rate": -0.22,
+        "nasdaq": -0.175545,
+        "usdkrw": 0.105261,
+        "oil": 0.408793,
+        "kr": -0.087739
+      },
+      "context": {
+        "vix_change_pct": 22,
+        "kospi_change_pct": -16.8
+      },
+      "extremity_top_pct": 7.96,
+      "causal_chain": [
+        {
+          "cause": "원가 상승 → 비용 인플레이션",
+          "effect": "유가 +50.5%"
+        },
+        {
+          "cause": "기업 이익 감소 → 경기 둔화 우려",
+          "effect": "나스닥 −16.1%, 한국고유 −8.4%"
+        },
+        {
+          "cause": "원유 수입국 부담 → 원화 약세",
+          "effect": "원/달러 +11.1%"
+        },
+        {
+          "cause": "물가 상승과 경기 둔화가 맞섬",
+          "effect": "금리 −0.22%p"
+        }
+      ],
+      "commentary": "산유국이 공급을 줄이면서 유가가 반년 만에 50% 넘게 뛰었습니다. 원가 부담과 원화 약세가 겹쳐 항공·화장품·철강 건물이 크게 흔들렸습니다. 경기가 좋아서 오르는 유가와 달리, 공급이 막혀 오르는 유가는 마을 전체에 부담이 됩니다.",
+      "sector_effects": []
+    },
+    {
+      "code": "won_crash",
+      "name": "원화 급락",
+      "event_type": "acute",
+      "summary": "국내 불안 → 외국인 이탈",
+      "event": "국내 정치 불안으로 한국 시장에 대한 신뢰가 흔들림",
+      "rarity_text": "거의 매년",
+      "baseline": {
+        "label": "2024년 12월 계엄 사태",
+        "start": "2024-12-03",
+        "end": "2025-01-02"
+      },
+      "horizon_months": 1,
+      "shock": {
+        "rate": 0.39,
+        "nasdaq": -0.005013,
+        "usdkrw": 0.049742,
+        "oil": 0.023717,
+        "kr": -0.016129
+      },
+      "context": {
+        "vix_change_pct": 30,
+        "kospi_change_pct": -4.0
+      },
+      "extremity_top_pct": 24.41,
+      "causal_chain": [
+        {
+          "cause": "외국인 자금 이탈",
+          "effect": "원/달러 +5.1%, 한국고유 −1.6%, VIX +30%"
+        },
+        {
+          "cause": "(같은 기간) 미국 금리 상승",
+          "effect": "금리 +0.39%p"
+        },
+        {
+          "cause": "해외 시장은 큰 변화 없음",
+          "effect": "나스닥 −0.5%, 유가 +2.4%"
+        }
+      ],
+      "commentary": "국내 정치 불안으로 외국인이 빠져나가며 원화가 약해졌습니다. 해외 시장은 잠잠해서 피해는 크지 않았지만, 환율에 약한 항공·철강 건물이 흔들렸습니다. 같은 기간 미국 금리까지 올라 금리에 민감한 카카오 건물의 피해가 가장 컸습니다.",
+      "sector_effects": []
+    }
+  ]
+}

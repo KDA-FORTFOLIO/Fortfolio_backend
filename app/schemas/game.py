@@ -1,0 +1,141 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class HoldingInput(BaseModel):
+    symbol: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=100)
+    quantity: Decimal = Field(gt=0)
+    price: Decimal = Field(ge=0)
+    asset_group: str | None = Field(default=None, max_length=100)
+
+
+class PortfolioSyncInput(BaseModel):
+    holdings: list[HoldingInput] = Field(max_length=200)
+
+
+class PortfolioHoldingView(HoldingInput):
+    market_value: Decimal
+    weight: Decimal
+
+
+class PortfolioView(BaseModel):
+    owner_id: str
+    synced_at: datetime
+    total_value: Decimal
+    holdings: list[PortfolioHoldingView]
+
+
+class FactorShockView(BaseModel):
+    code: str
+    name: str
+    unit: Literal["pp", "log"]
+    # Model input: %p for rates, ln(end/start) otherwise.
+    shock: float
+    # Display value: %p for rates, simple % change (exp(shock) - 1) otherwise.
+    display_change: float
+    direction_label: str
+
+
+class CausalStepView(BaseModel):
+    cause: str
+    effect: str
+
+
+class BaselineView(BaseModel):
+    label: str
+    start: date
+    end: date
+
+
+class SectorEffectView(BaseModel):
+    sector: str
+    log_return: float
+    narrative: str
+
+
+class CardView(BaseModel):
+    code: str
+    name: str
+    event_type: Literal["acute", "chronic"]
+    summary: str
+    event: str
+    commentary: str
+    rarity_text: str
+    baseline: BaselineView
+    horizon_months: int
+    factors: list[FactorShockView]
+    context: dict[str, float]
+    extremity_top_pct: float | None
+    causal_chain: list[CausalStepView]
+    sector_effects: list[SectorEffectView]
+    analysis_version: str
+
+
+class AttackInput(BaseModel):
+    defender_id: str = Field(min_length=1, max_length=128)
+    card_code: str = Field(min_length=1, max_length=80)
+
+
+class AttackCardResultView(BaseModel):
+    card_code: str
+    card_name: str
+    analysis_version: str
+    play_order: int
+    seed: int
+    noise_scale: float
+    weighted_return_pct: Decimal
+    equal_weight_return_pct: Decimal
+    impact_details: list[dict]
+
+
+class AttackView(BaseModel):
+    id: UUID
+    attacker_id: str
+    defender_id: str
+    attacked_at: datetime
+    portfolio_synced_at: datetime
+    base_value: Decimal
+    weighted_return_pct: Decimal
+    equal_weight_return_pct: Decimal
+    card_results: list[AttackCardResultView]
+    holdings: list[PortfolioHoldingView] = Field(default_factory=list)
+
+
+class StressTestInput(BaseModel):
+    card_code: str = Field(min_length=1, max_length=80)
+    simulations: int | None = Field(default=None, ge=100, le=10_000)
+
+
+class DistributionView(BaseModel):
+    p05: float
+    median: float
+    p95: float
+    mean: float
+
+
+class StressHoldingView(BaseModel):
+    symbol: str
+    name: str
+    weight: float
+    sector: str | None
+    model_source: Literal["symbol", "sector", "market", "unmodeled"]
+    impact: DistributionView
+    factor_contributions: dict[str, float]
+    top_factor: str | None
+    reason: str
+    sector_effect: SectorEffectView | None
+
+
+class StressTestView(BaseModel):
+    card_code: str
+    card_name: str
+    analysis_version: str
+    simulations: int
+    weighted_return: DistributionView
+    equal_weight_return: DistributionView
+    holdings: list[StressHoldingView]

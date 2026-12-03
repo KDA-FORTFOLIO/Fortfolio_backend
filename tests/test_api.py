@@ -1,0 +1,86 @@
+import pytest
+
+from app.core.config import settings
+
+pytestmark = pytest.mark.anyio
+
+ATTACKER = {"X-Debug-User-ID": "attacker"}
+DEFENDER = {"X-Debug-User-ID": "defender"}
+
+HOLDINGS = {
+    "holdings": [
+        {"symbol": "005930", "name": "삼성전자", "quantity": "10", "price": "70000", "asset_group": "반도체"},
+        {"symbol": "003490", "name": "대한항공", "quantity": "20", "price": "25000", "asset_group": "항공"},
+        {"symbol": "999999", "name": "미분석종목", "quantity": "1", "price": "10000"},
+    ]
+}
+
+
+async def test_cards_come_from_bundle(client):
+    response = await client.get("/api/v1/cards")
+    assert response.status_code == 200
+    cards = response.json()
+    assert len(cards) == 6
+    tightening = cards[0]
+    nasdaq = next(f for f in tightening["factors"] if f["code"] == "nasdaq")
+    assert nasdaq["display_change"] == pytest.approx(-0.313, abs=1e-6)
+    rate = next(f for f in tightening["factors"] if f["code"] == "rate")
+    assert rate["display_change"] == 2.42
+    assert (await client.get("/api/v1/cards/nope")).status_code == 404
+
+
+async def test_attack_flow(client):
+    assert (await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)).status_code == 200
+
+    response = await client.post(
+        "/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=ATTACKER
+    )
+    assert response.status_code == 201, response.text
+    attack = response.json()
+    assert attack["holdings"] == []
+    [result] = attack["card_results"]
+    assert result["card_code"] == "pandemic"
+    assert result["analysis_version"] == "draft-2026-12-03"
+    sources = {d["symbol"]: d["model_source"] for d in result["impact_details"]}
+    assert sources == {"005930": "symbol", "003490": "symbol", "999999": "unmodeled"}
+    assert all(d["impact_pct"] > -1 for d in result["impact_details"])
+
+    as_defender = await client.get(f"/api/v1/attacks/{attack['id']}", headers=DEFENDER)
+    assert as_defender.status_code == 200
+    assert len(as_defender.json()["holdings"]) == 3
+    stranger = await client.get(f"/api/v1/attacks/{attack['id']}", headers={"X-Debug-User-ID": "x"})
+    assert stranger.status_code == 403
+
+
+async def test_attack_rejections(client):
+    await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)
+    own = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=DEFENDER)
+    assert own.status_code == 422
+    unknown = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "nope"}, headers=ATTACKER)
+    assert unknown.status_code == 404
+    nobody = await client.post("/api/v1/attacks", json={"defender_id": "ghost", "card_code": "pandemic"}, headers=ATTACKER)
+    assert nobody.status_code == 404
+
+
+async def test_stress_test_my_portfolio(client):
+    await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)
+    response = await client.post(
+        "/api/v1/stress-tests/me", json={"card_code": "financial_crisis", "simulations": 2000}, headers=DEFENDER
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["simulations"] == 2000
+    assert body["weighted_return"]["p05"] <= body["weighted_return"]["median"] <= body["weighted_return"]["p95"]
+
+
+@pytest.mark.parametrize("env", ["local", "development"])
+async def test_debug_identity_allowed_on_dev_servers(client, monkeypatch, env):
+    monkeypatch.setattr(settings, "app_env", env)
+    await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)
+    assert (await client.get("/api/v1/portfolio/me", headers=DEFENDER)).status_code == 200
+
+
+async def test_debug_identity_rejected_in_production(client, monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "production")
+    assert (await client.get("/api/v1/portfolio/me", headers=DEFENDER)).status_code == 401
+    assert (await client.get("/api/v1/portfolio/me")).status_code == 401

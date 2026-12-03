@@ -1,0 +1,100 @@
+# Fortfolio Backend
+
+FastAPI + PostgreSQL backend for Fortfolio. It stores the latest saved portfolio used to render a village, lets a player hit another village with one of six attack cards, and saves each result separately from the village. Card effects come from the offline stress-test analysis (model B) published as a versioned bundle. Kiwoom account synchronization and the production in-app authentication contract are still pending.
+
+## Local setup
+
+Requirements: Python 3.12+, Docker Desktop, and Docker Compose.
+
+1. Create a virtual environment and install dependencies:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements-dev.txt
+   ```
+
+2. Copy `.env.example` to `.env` and start PostgreSQL:
+
+   ```bash
+   docker compose up -d db
+   alembic upgrade head
+   ```
+
+   Keep your local `.env` on this Docker database. The shared Supabase database is configured only on Render.
+
+3. Start the API:
+
+   ```bash
+   uvicorn app.main:app --reload
+   ```
+
+4. Open the interactive API docs at `http://127.0.0.1:8000/docs`.
+
+5. Run the tests (no database needed):
+
+   ```bash
+   pytest
+   ```
+
+Health endpoints:
+
+- `GET /api/v1/health/live` checks that the API process is running.
+- `GET /api/v1/health/ready` checks the API and PostgreSQL connection.
+
+## Environments
+
+| `APP_ENV` | Where | Identity | API docs |
+|---|---|---|---|
+| `local` | your machine, Docker Postgres | `X-Debug-User-ID` header | shown |
+| `development` | shared Render server, Supabase | `X-Debug-User-ID` header (test users) | shown |
+| `production` | real users | in-app auth middleware only; the debug header is rejected | hidden |
+
+`X-Debug-User-ID: <user-id>` is a development identity, not authentication. Before real users arrive, switch the server to `production` and populate `request.state.user_id` from the in-app authentication middleware.
+
+| Variable | Purpose |
+|---|---|
+| `APP_NAME` | API title |
+| `APP_ENV` | `local`, `development` or `production` (see above) |
+| `API_V1_PREFIX` | Versioned API route prefix |
+| `DATABASE_URL` | PostgreSQL URL; `postgres://` and `postgresql://` URLs are converted for asyncpg |
+| `DATABASE_SSL` | `true` for Supabase |
+| `CORS_ORIGINS` | JSON array of allowed web origins |
+| `STRESS_BUNDLE_PATH` | Optional override for the analysis bundle (defaults to `app/data/stress_bundle.json`) |
+
+## Deployment (Render + Supabase)
+
+`render.yaml` defines one Docker web service. On start the container runs `alembic upgrade head` and then uvicorn, so a merged migration is applied to the shared database on the next deploy: review migrations carefully and back up with `pg_dump` before destructive ones.
+
+1. Supabase: copy the **Session pooler** connection string (Dashboard > Connect). The transaction pooler (port 6543) is not compatible with asyncpg's prepared statements.
+2. Render: New > Blueprint, pick this repository, and enter `DATABASE_URL` and `CORS_ORIGINS` when prompted. Pushing to `main` redeploys.
+3. The free instance sleeps after 15 idle minutes; the first request afterwards takes about a minute.
+
+Every table has row level security enabled with no policies. The API connects as the table owner and is unaffected, while Supabase's Data API (anon and authenticated keys) can read or write nothing. Keep it that way: the app talks to the database only through this API.
+
+## Game flow (MVP: one card out of six)
+
+1. `PUT /api/v1/portfolio/me` saves the latest account holdings that make up the user's village. Attacks never call Kiwoom; the future Kiwoom adapter updates this saved portfolio.
+2. `GET /api/v1/cards` lists the six cards with their factor shocks, baseline period, causal chain and commentary.
+3. `POST /api/v1/attacks` with `{"defender_id", "card_code"}` plays one card against the defender's saved portfolio. Each holding (building) gets
+
+   `impact = exp(beta · shock + noise + layer3) − 1`
+
+   * `shock`: the card's fixed five-factor shock (rate, NASDAQ, USD/KRW, oil, Korea-specific), measured on a past reference period.
+   * `beta`: the stock's monthly sensitivities; redrawn from their estimate covariance when the bundle provides one.
+   * `noise`: T months of residuals, with the same calendar months for every stock (normal σ√T when residuals are not published).
+   * `layer3`: an event-specific sector adjustment, only where the analysis confirmed one.
+
+   The result stores the card code, analysis version, random seed and noise scale, so it can be replayed. Both the holding-weighted and the equal-weight portfolio impact are stored because the team has not chosen one yet. Each building also gets the factor contributions and a reason line naming its largest factor.
+4. `GET /api/v1/attacks/{attack_id}` returns the saved record to either participant; the defender also receives the holdings snapshot.
+5. `POST /api/v1/stress-tests/me` (serious mode) runs one card up to 10,000 times against your own saved portfolio and returns the median, worst 5% and best 5% per building and for the portfolio. Nothing is stored.
+
+Holdings without a model in the bundle use a sector proxy, then a market proxy; if neither is published they take no damage and are marked `unmodeled`.
+
+## Analysis bundle
+
+Cards and model data are not in the database. They ship with the code as `app/data/stress_bundle.json`, produced by the offline workflow in `analysis/` (format in `analysis/README.md`). Changing cards means a pull request that changes this file; there is no card-writing API. The app validates the bundle on startup, and `python -m app.stress` validates a file and prints each card's point-estimate impact per stock for comparison with the notebook.
+
+## Database
+
+The Alembic migration creates saved portfolios and attack records (holdings snapshot plus per-card results). Village graphics/building placement are not modeled yet because the design is still in progress.
