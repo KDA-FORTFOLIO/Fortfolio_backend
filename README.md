@@ -95,6 +95,20 @@ Holdings without a model in the bundle use a sector proxy, then a market proxy; 
 
 Cards and model data are not in the database. They ship with the code as `app/data/stress_bundle.json`, produced by the offline workflow in `analysis/` (format in `analysis/README.md`). Changing cards means a pull request that changes this file; there is no card-writing API. The app validates the bundle on startup, and `python -m app.stress` validates a file and prints each card's point-estimate impact per stock for comparison with the notebook.
 
+## Stock sectors (KRICS)
+
+Each stock's sector comes from KRICS, the Korea Exchange's own classification (9 sectors, 24 industry groups; KRX publishes per-stock results for these two levels). The village theme can follow the sector (`krics_sectors.slug` of level 1, e.g. `information_technology`) and the building art the industry group (level 2, e.g. `semiconductors_display` for Samsung Electronics).
+
+- `krics_sectors`: the 33 KRICS rows, seeded by migration 0002 (copy of `app/krics/taxonomy.py`).
+- `stocks`: symbol → market, `sector_code`, `group_code`, `source` (`krx` or `manual`).
+
+```bash
+python -m app.krics fetch          # KRX index site -> app/data/krics_stocks.csv (about 2,570 KOSPI/KOSDAQ stocks)
+python -m app.krics load --prune   # CSV + app/data/stock_sector_overrides.csv -> stocks
+```
+
+KRICS covers domestic listings only. Foreign stocks (Pfizer, Apple, ...) and any correction go in `app/data/stock_sector_overrides.csv` with one of the 24 group codes; a manual row wins over the KRX row. KRX reclassifies every April: fetch again, review the CSV diff in a pull request, then load.
+
 ## Database
 
-The Alembic migration creates saved portfolios and attack records (holdings snapshot plus per-card results). Village graphics/building placement are not modeled yet because the design is still in progress.
+The Alembic migrations create saved portfolios and attack records (holdings snapshot plus per-card results), and the KRICS sector tables above. Village graphics/building placement are not modeled yet because the design is still in progress.
