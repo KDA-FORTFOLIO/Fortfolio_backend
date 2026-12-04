@@ -12,6 +12,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
@@ -52,7 +53,7 @@ class PriceService:
                     continue
                 try:
                     self._store(await self._client.quote(symbol))
-                except KiwoomError as error:
+                except (KiwoomError, httpx.HTTPError) as error:
                     log.warning("price for %s failed: %s", symbol, error)
         found = {s: self._cache[s] for s in symbols if s in self._cache}
         return found, [s for s in symbols if s not in found]

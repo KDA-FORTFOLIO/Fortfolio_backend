@@ -21,12 +21,24 @@ class PortfolioSyncInput(BaseModel):
 class PortfolioHoldingView(HoldingInput):
     market_value: Decimal
     weight: Decimal
+    # KRICS level 1 (building type) and level 2 (building popup); null for a symbol not in the stock master.
+    sector_code: str | None = None
+    sector_name: str | None = None
+    sector_slug: str | None = None
+    group_code: str | None = None
+    group_name: str | None = None
+    # Live price from Kiwoom; null when prices are unavailable or the symbol could not be priced.
+    current_price: Decimal | None = None
+    current_value: Decimal | None = None
+    price_as_of: datetime | None = None
 
 
 class PortfolioView(BaseModel):
     owner_id: str
     synced_at: datetime
     total_value: Decimal
+    # Village value now: current_value per holding, or market_value where no live price came back.
+    current_total_value: Decimal | None = None
     holdings: list[PortfolioHoldingView]
 
 

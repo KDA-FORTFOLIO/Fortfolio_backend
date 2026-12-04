@@ -84,3 +84,43 @@ async def test_debug_identity_rejected_in_production(client, monkeypatch):
     monkeypatch.setattr(settings, "app_env", "production")
     assert (await client.get("/api/v1/portfolio/me", headers=DEFENDER)).status_code == 401
     assert (await client.get("/api/v1/portfolio/me")).status_code == 401
+
+
+async def test_portfolio_has_sector_and_live_price(client):
+    from decimal import Decimal
+
+    from app.db.models import KricsSector, Stock
+    from app.db.session import get_db
+    from app.integrations.kiwoom.client import KiwoomClient
+    from app.main import app
+    from app.prices import PriceService
+    from tests.test_prices import SAMSUNG, kiwoom_transport
+
+    sessions = app.dependency_overrides[get_db]()
+    db = await anext(sessions)
+    db.add_all([
+        KricsSector(code="50", level=1, name="IT", slug="it", parent_code=None),
+        KricsSector(code="5030", level=2, name="반도체 및 디스플레이", slug="semiconductors_display", parent_code="50"),
+        Stock(symbol="005930", name="삼성전자", market="KOSPI", sector_code="50", group_code="5030", source="krx"),
+    ])
+    await db.commit()
+    await sessions.aclose()
+
+    # Without Kiwoom keys: sectors still come back, and the village is valued at the saved prices.
+    body = (await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)).json()
+    samsung, unknown = body["holdings"][0], body["holdings"][2]
+    assert (samsung["sector_code"], samsung["sector_slug"], samsung["group_name"]) == ("50", "it", "반도체 및 디스플레이")
+    assert samsung["current_price"] is None and unknown["sector_code"] is None
+    assert Decimal(body["current_total_value"]) == Decimal(body["total_value"])
+
+    kiwoom = KiwoomClient("mock", "k", "s", transport=kiwoom_transport([], info={"005930": SAMSUNG}), min_interval=0)
+    app.state.prices = PriceService(kiwoom)
+    try:
+        body = (await client.get("/api/v1/portfolio/me", headers=DEFENDER)).json()
+    finally:
+        await app.state.prices.aclose()
+        app.state.prices = None
+    samsung = body["holdings"][0]
+    assert Decimal(samsung["current_price"]) == Decimal("71900") and Decimal(samsung["current_value"]) == Decimal("719000")
+    # Samsung at 71,900 x 10, the other two at their saved values (no live price).
+    assert Decimal(body["current_total_value"]) == Decimal("719000") + Decimal("500000") + Decimal("10000")

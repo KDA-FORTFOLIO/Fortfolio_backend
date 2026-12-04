@@ -3,14 +3,14 @@ import secrets
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import current_user_id
-from app.db.models import Attack, AttackCardResult, AttackHoldingSnapshot, Portfolio, PortfolioHolding
+from app.db.models import Attack, AttackCardResult, AttackHoldingSnapshot, Portfolio, PortfolioHolding, Stock
 from app.db.models.game import utc_now
 from app.db.session import get_db
 from app.schemas.game import (
@@ -49,6 +49,30 @@ def _portfolio_view(portfolio: Portfolio) -> PortfolioView:
         total_value=total,
         holdings=holdings,
     )
+
+
+async def _with_sector_and_price(view: PortfolioView, db: AsyncSession, request: Request) -> PortfolioView:
+    """Add each holding's KRICS sector and live price, and the village value at those prices."""
+    symbols = [item.symbol for item in view.holdings]
+    stocks = {}
+    if symbols:
+        stocks = {stock.symbol: stock for stock in await db.scalars(select(Stock).where(Stock.symbol.in_(symbols)))}
+    prices = getattr(request.app.state, "prices", None)
+    quotes = (await prices.quotes(symbols))[0] if prices is not None and symbols else {}
+    for item in view.holdings:
+        stock = stocks.get(item.symbol)
+        if stock is not None:
+            item.sector_code, item.sector_name, item.sector_slug = stock.sector.code, stock.sector.name, stock.sector.slug
+            item.group_code, item.group_name = stock.group.code, stock.group.name
+        quote = quotes.get(item.symbol)
+        if quote is not None:
+            item.current_price, item.price_as_of = quote.price, quote.as_of
+            item.current_value = item.quantity * quote.price
+    view.current_total_value = sum(
+        (item.market_value if item.current_value is None else item.current_value for item in view.holdings),
+        Decimal("0"),
+    )
+    return view
 
 
 def _card_view(bundle: Bundle, card: Card) -> CardView:
@@ -149,6 +173,7 @@ def _attack_view(attack: Attack, include_holdings: bool = False) -> AttackView:
 @router.put("/portfolio/me", response_model=PortfolioView, tags=["portfolio"])
 async def save_portfolio(
     payload: PortfolioSyncInput,
+    request: Request,
     user_id: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
@@ -180,18 +205,20 @@ async def save_portfolio(
     await db.refresh(portfolio, attribute_names=["holdings"])
     view = _portfolio_view(portfolio)
     await db.commit()
-    return view
+    return await _with_sector_and_price(view, db, request)
 
 
 @router.get("/portfolio/me", response_model=PortfolioView, tags=["portfolio"])
 async def get_portfolio(
+    request: Request,
     user_id: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
+    """The saved village with each building's sector and its value at live prices."""
     portfolio = await _saved_portfolio(db, user_id)
     if portfolio is None:
         raise HTTPException(status_code=404, detail="Saved portfolio not found")
-    return _portfolio_view(portfolio)
+    return await _with_sector_and_price(_portfolio_view(portfolio), db, request)
 
 
 @router.get("/cards", response_model=list[CardView], tags=["cards"])
