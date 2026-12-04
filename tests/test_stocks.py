@@ -79,6 +79,11 @@ async def test_market_cap_refresh_and_search(client):
     assert [s["symbol"] for s in (await client.get("/api/v1/stocks?q=0053", headers=ME)).json()] == ["005380"]
     assert (await client.get("/api/v1/stocks?q=%25", headers=ME)).json() == []  # % is literal
     assert len((await client.get("/api/v1/stocks?limit=2", headers=ME)).json()) == 2
+    every = [s["symbol"] for s in (await client.get("/api/v1/stocks?limit=100", headers=ME)).json()]
+    pages = [s["symbol"] for o in range(0, len(every), 2) for s in (await client.get(f"/api/v1/stocks?limit=2&offset={o}", headers=ME)).json()]
+    assert pages == every
+    group = (await client.get("/api/v1/stocks?group_code=5030&limit=100", headers=ME)).json()
+    assert group and {s["group_code"] for s in group} == {"5030"}
 
 
 async def test_chart_oldest_first_and_cached(client):

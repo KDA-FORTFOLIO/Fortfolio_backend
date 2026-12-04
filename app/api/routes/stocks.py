@@ -50,17 +50,21 @@ class ChartView(BaseModel):
 async def list_stocks(
     q: str | None = Query(None, min_length=1, max_length=50, description="Part of the name, or the start of the code"),
     sector_code: str | None = Query(None, pattern=r"^\d{2}$", description="KRICS level 1, e.g. 50"),
+    group_code: str | None = Query(None, pattern=r"^\d{4}$", description="KRICS level 2, e.g. 5030"),
     limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0, description="Skip this many, for the next page"),
     _: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    """Stock search and per-sector lists, largest market cap first."""
+    """Stock search and per-sector lists, largest market cap first. Page with limit and offset."""
     query = select(Stock)
     if q:
         query = query.where(Stock.name.icontains(q, autoescape=True) | Stock.symbol.startswith(q.upper(), autoescape=True))
     if sector_code:
         query = query.where(Stock.sector_code == sector_code)
-    stocks = await db.scalars(query.order_by(Stock.market_cap.desc().nulls_last(), Stock.name).limit(limit))
+    if group_code:
+        query = query.where(Stock.group_code == group_code)
+    stocks = await db.scalars(query.order_by(Stock.market_cap.desc().nulls_last(), Stock.name, Stock.symbol).offset(offset).limit(limit))
     return [
         StockView(
             symbol=s.symbol, name=s.name, market=s.market,

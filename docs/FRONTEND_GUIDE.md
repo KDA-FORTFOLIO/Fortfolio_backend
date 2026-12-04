@@ -246,7 +246,9 @@ export async function enter(nickname, pin) {
 시가총액이 큰 순서로 와요. 조건은 함께 써도 돼요.
 - 검색: `GET /api/v1/stocks?q=현대` (이름 일부, 또는 코드 앞자리 `q=0059`)
 - 섹터별 상위 10개: `GET /api/v1/stocks?sector_code=50&limit=10`
+- 2단계 업종별: `GET /api/v1/stocks?group_code=5030&limit=10` (반도체 및 디스플레이)
 - `limit`는 1~100이고, 기본값은 20이에요.
+- 다음 페이지: `offset`만큼 건너뛰어요. 예: `?sector_code=50&limit=10&offset=10` 은 11~20번째예요.
 
 ```json
 [{ "symbol": "005930", "name": "삼성전자", "market": "KOSPI", "sector_code": "50", "sector_name": "정보기술", "group_code": "5030", "group_name": "반도체 및 디스플레이", "market_cap": 1175102000208000, "market_cap_as_of": "2026-12-04T10:02:25Z" }]
