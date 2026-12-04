@@ -25,20 +25,52 @@
 
 ```js
 const API = "http://localhost:8000/api/v1"; // Render 주소로 바꿔서 배포
-const USER = "dev-yourname";                // 로그인 전까지 쓰는 임시 사용자 ID
 
 export async function api(path, options = {}) {
+  const token = localStorage.getItem("token");
   const response = await fetch(API + path, {
     ...options,
-    headers: { "Content-Type": "application/json", "X-Debug-User-ID": USER, ...options.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...options.headers,
+    },
   });
+  if (response.status === 401) localStorage.removeItem("token"); // 입장 화면으로 보내요
   if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
   return response.json();
 }
+
+// 입장 화면: 처음 쓰는 닉네임이면 등록, 이미 있으면 PIN이 맞아야 들어가요.
+export async function enter(nickname, pin) {
+  const body = await api("/auth/enter", { method: "POST", body: JSON.stringify({ nickname, pin }) });
+  localStorage.setItem("token", body.token);
+  return body; // { nickname, token, created }
+}
 ```
 
+### 입장(로그인): `POST /api/v1/auth/enter`
+
+회원가입 화면은 없어요. 닉네임과 숫자 4자리 PIN을 받는 화면 하나예요.
+
+```json
+{ "nickname": "개미왕", "pin": "1234" }
+```
+
+| 응답 | 뜻 |
+|---|---|
+| 200 `{ "nickname": "개미왕", "token": "...", "created": true }` | 새 닉네임을 등록했어요 (`created: false`면 기존 플레이어로 들어간 거예요) |
+| 401 | 이미 있는 닉네임인데 PIN이 틀렸어요. "이미 쓰는 닉네임이거나 PIN이 틀렸어요"라고 보여주세요 |
+| 429 | PIN을 5번 틀려서 15분 동안 잠겼어요 |
+| 422 | 닉네임은 한글·영문·숫자·`_`로 2–16자, PIN은 숫자 4자리여야 해요 |
+
+- 받은 `token`을 `localStorage`에 두고 모든 요청에 `Authorization: Bearer <token>`으로 붙여요.
+- 다른 기기에서 같은 닉네임으로 들어가면 예전 토큰은 401이 나요. 그때 입장 화면으로 보내면 돼요.
+- 앱을 열 때 `GET /api/v1/auth/me`로 토큰이 아직 유효한지 확인할 수 있어요(`{ "nickname": "개미왕" }`).
+- 닉네임이 곧 플레이어 ID예요. 포트폴리오의 `owner_id`, 공격의 `defender_id`에 닉네임을 써요.
+
 **알아둘 규칙**
-- **임시 로그인:** 모든 요청에 `X-Debug-User-ID` 헤더를 붙여요. 정식 로그인 전까지 쓰는 개발용 사용자 구분값이에요. 없으면 401이 나요.
+- **개발용 우회:** 로컬과 Render 테스트 서버에서는 토큰 대신 `X-Debug-User-ID: dev-yourname` 헤더를 붙여도 그 사용자로 처리돼요. 입장 화면 없이 여러 사용자를 오가며 테스트할 때 써요. 실서버(`production`)에서는 거부돼요.
 - **숫자는 문자열로 와요** (`"209000"`). 돈 계산 정확도 때문이에요. 화면에 보여줄 때만 `Number()`로 바꿔요.
 - **`seed`는 그대로 쓰지 마세요.** JS 숫자 범위를 넘어서 값이 틀어져요. 화면에 쓸 일도 없어요.
 - **CORS:** 프론트를 여는 주소(예: `http://localhost:5500`)를 백엔드 `CORS_ORIGINS`에 넣어야 브라우저가 요청을 막지 않아요. 주소를 알려주면 백엔드에서 추가할게요.
@@ -212,4 +244,3 @@ export async function api(path, options = {}) {
 - 플레이어 현금, 매수·매도 주문
 - 섹터별 시가총액 상위 10개, 종목 검색
 - 튜토리얼(굳건주식), 퀘스트와 진행 상황
-- 정식 로그인

@@ -1,0 +1,59 @@
+import secrets
+from datetime import timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import current_user_id, hash_pin, hash_token, pin_matches
+from app.db.models import Player
+from app.db.models.game import utc_now
+from app.db.session import get_db
+from app.schemas.auth import EnterInput, EnterView, MeView
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+# A 4-digit PIN has 10,000 values, so wrong guesses must be slowed down.
+MAX_FAILED_ATTEMPTS = 5
+LOCK_DURATION = timedelta(minutes=15)
+
+
+@router.post("/enter", response_model=EnterView)
+async def enter(payload: EnterInput, db: AsyncSession = Depends(get_db)) -> EnterView:
+    """Register a new nickname with its PIN, or sign in to an existing one."""
+    now = utc_now()
+    player = await db.get(Player, payload.nickname)
+    created = player is None
+    if created:
+        player = Player(nickname=payload.nickname, pin_hash=await run_in_threadpool(hash_pin, payload.pin), failed_attempts=0)
+        db.add(player)
+    else:
+        locked_until = player.locked_until
+        if locked_until and locked_until.tzinfo is None:  # SQLite drops the time zone
+            locked_until = locked_until.replace(tzinfo=timezone.utc)
+        if locked_until and locked_until > now:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many wrong PINs; try again later")
+        if not await run_in_threadpool(pin_matches, payload.pin, player.pin_hash):
+            player.failed_attempts += 1
+            if player.failed_attempts >= MAX_FAILED_ATTEMPTS:
+                player.failed_attempts = 0
+                player.locked_until = now + LOCK_DURATION
+            await db.commit()
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong PIN for this nickname")
+        player.failed_attempts = 0
+        player.locked_until = None
+
+    token = secrets.token_urlsafe(32)
+    player.token_hash = hash_token(token)
+    try:
+        await db.commit()
+    except IntegrityError:  # someone registered the same nickname a moment earlier
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Nickname was just taken; try again")
+    return EnterView(nickname=player.nickname, token=token, created=created)
+
+
+@router.get("/me", response_model=MeView)
+async def me(user_id: str = Depends(current_user_id)) -> MeView:
+    return MeView(nickname=user_id)

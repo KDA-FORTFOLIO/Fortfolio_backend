@@ -1,6 +1,6 @@
 # Fortfolio Backend
 
-FastAPI + PostgreSQL backend for Fortfolio. It stores the latest saved portfolio used to render a village, lets a player hit another village with one of six attack cards, and saves each result separately from the village. Card effects come from the offline stress-test analysis (model B) published as a versioned bundle. Kiwoom account synchronization and the production in-app authentication contract are still pending.
+FastAPI + PostgreSQL backend for Fortfolio. It stores the latest saved portfolio used to render a village, lets a player hit another village with one of six attack cards, and saves each result separately from the village. Card effects come from the offline stress-test analysis (model B) published as a versioned bundle. Players sign in with a nickname and a 4-digit PIN. Kiwoom account synchronization is still pending.
 
 ## Local setup
 
@@ -21,7 +21,13 @@ Requirements: Python 3.12+, Docker Desktop, and Docker Compose.
    alembic upgrade head
    ```
 
-   Keep your local `.env` on this Docker database. The shared Supabase database is configured only on Render.
+   Keep your local `.env` on this Docker database. The shared Supabase database is configured only on Render, and a local `.env` pointing at it writes straight into the team's data.
+
+   If port 5432 is taken (for example by a system PostgreSQL), pick another host port and use it in `DATABASE_URL`:
+
+   ```bash
+   POSTGRES_PORT=5434 docker compose up -d db
+   ```
 
 3. Start the API:
 
@@ -46,11 +52,11 @@ Health endpoints:
 
 | `APP_ENV` | Where | Identity | API docs |
 |---|---|---|---|
-| `local` | your machine, Docker Postgres | `X-Debug-User-ID` header | shown |
-| `development` | shared Render server, Supabase | `X-Debug-User-ID` header (test users) | shown |
-| `production` | real users | in-app auth middleware only; the debug header is rejected | hidden |
+| `local` | your machine, Docker Postgres | token, or `X-Debug-User-ID` header | shown |
+| `development` | shared Render server, Supabase | token, or `X-Debug-User-ID` header (test users) | shown |
+| `production` | real users | token only; the debug header is rejected | hidden |
 
-`X-Debug-User-ID: <user-id>` is a development identity, not authentication. Before real users arrive, switch the server to `production` and populate `request.state.user_id` from the in-app authentication middleware.
+Players call `POST /api/v1/auth/enter` with a nickname and a 4-digit PIN: a new nickname is registered, an existing one needs its PIN (five wrong PINs lock it for 15 minutes). The response carries a token sent as `Authorization: Bearer <token>`. The nickname is the player id used across the API. `X-Debug-User-ID: <user-id>` lets developers act as any user without signing in; it is not authentication and is rejected in `production`.
 
 | Variable | Purpose |
 |---|---|
@@ -59,7 +65,7 @@ Health endpoints:
 | `API_V1_PREFIX` | Versioned API route prefix |
 | `DATABASE_URL` | PostgreSQL URL; `postgres://` and `postgresql://` URLs are converted for asyncpg |
 | `DATABASE_SSL` | `true` for Supabase |
-| `CORS_ORIGINS` | JSON array of allowed web origins |
+| `CORS_ORIGINS` | JSON array of allowed web origins (default includes the Vite dev server, `http://localhost:5173`) |
 | `STRESS_BUNDLE_PATH` | Optional override for the analysis bundle (defaults to `app/data/stress_bundle.json`) |
 
 ## Deployment (Render + Supabase)
@@ -67,7 +73,7 @@ Health endpoints:
 `render.yaml` defines one Docker web service. On start the container runs `alembic upgrade head` and then uvicorn, so a merged migration is applied to the shared database on the next deploy: review migrations carefully and back up with `pg_dump` before destructive ones.
 
 1. Supabase: copy the **Session pooler** connection string (Dashboard > Connect). The transaction pooler (port 6543) is not compatible with asyncpg's prepared statements.
-2. Render: New > Blueprint, pick this repository, and enter `DATABASE_URL` and `CORS_ORIGINS` when prompted. Pushing to `main` redeploys.
+2. Render: New > Blueprint, pick this repository, and enter `DATABASE_URL`, `CORS_ORIGINS` (include the frontend's address), `KIWOOM_APP_KEY` and `KIWOOM_SECRET_KEY` when prompted. Pushing to `main` redeploys.
 3. The free instance sleeps after 15 idle minutes; the first request afterwards takes about a minute.
 
 Every table has row level security enabled with no policies. The API connects as the table owner and is unaffected, while Supabase's Data API (anon and authenticated keys) can read or write nothing. Keep it that way: the app talks to the database only through this API.

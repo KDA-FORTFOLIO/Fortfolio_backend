@@ -7,6 +7,7 @@ from app.db.models.game import (
     Portfolio,
     PortfolioHolding,
 )
+from app.db.models.player import Player
 from app.db.models.stock import KricsSector, Stock
 
 __all__ = [
@@ -15,6 +16,7 @@ __all__ = [
     "AttackHoldingSnapshot",
     "KricsSector",
     "Portfolio",
+    "Player",
     "PortfolioHolding",
     "Stock",
 ]

@@ -18,3 +18,11 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      - key: KIWOOM_MODE
+        value: live
+      - key: KIWOOM_REALTIME
+        value: "false"
+      - key: KIWOOM_APP_KEY
+        sync: false
+      - key: KIWOOM_SECRET_KEY
+        sync: false
