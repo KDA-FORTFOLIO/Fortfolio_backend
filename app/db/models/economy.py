@@ -1,0 +1,58 @@
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+from app.db.models.game import utc_now
+
+
+class CashEntry(Base):
+    """One movement of game cash. The balance is the sum of a player's entries; rows are never edited."""
+
+    __tablename__ = "cash_ledger"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    # Signed: + money in, - money out.
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    # tutorial_grant, tutorial_buy, tutorial_reward, tutorial_sell, buy, sell, attack_reward, quest_reward
+    reason: Mapped[str] = mapped_column(String(32), index=True)
+    # What caused it: an order id, attack id, quest code or card code.
+    ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Order(Base):
+    """A filled game trade at the live price. Orders never reach Kiwoom."""
+
+    __tablename__ = "orders"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    symbol: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(100))
+    side: Mapped[str] = mapped_column(String(4))  # buy or sell
+    quantity: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    # price x quantity, before fee and tax.
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    fee: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    tax: Mapped[Decimal] = mapped_column(Numeric(24, 8))  # sells only
+    # Sell only: (price - average buy price) x quantity - fee - tax.
+    realized_pnl: Mapped[Decimal | None] = mapped_column(Numeric(24, 8), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class QuestProgress(Base):
+    """A finished quest. Quest definitions live in app/data/quests.json."""
+
+    __tablename__ = "quest_progress"
+    __table_args__ = (UniqueConstraint("owner_id", "quest_code"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    quest_code: Mapped[str] = mapped_column(String(80))
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

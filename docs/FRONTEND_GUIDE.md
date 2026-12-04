@@ -12,10 +12,8 @@
 | 계산 | 피해율·손익·마을 가치는 서버가 확정해요. 프론트는 받은 값으로 건물 상태와 애니메이션만 보여줘요. 프론트에서 다시 계산하지 마세요. |
 | 첫 작업 | 지금 홈 디자인 그대로 `GET /portfolio/me` 하나 붙이기. |
 
-**먼저 확인할 것:** 키움 앱 안의 웹뷰가 목표인지 팀에서 확정해 주세요.
-- 웹뷰라면 Capacitor나 스토어 앱은 필요 없어요.
-- 로그인은 키움 앱이 넘겨주는 사용자 정보를 쓰게 돼요.
-- 저사양 폰 웹뷰에서 Three.js가 버티는지 봐야 해요. 건물은 9섹터 × 3크기 = 27개예요. `.glb`를 압축(Draco 등)하고, 2D로 대체되는 경로가 실제로 동작하는지 시험해 주세요.
+**결정(2026-12-04): 앱으로 가요.** 로그인은 당분간 닉네임 + PIN 그대로예요.
+- 저사양 폰에서 Three.js가 버티는지 봐야 해요. 건물은 9섹터 × 3크기 = 27개예요. `.glb`를 압축(Draco 등)하고, 2D로 대체되는 경로가 실제로 동작하는지 시험해 주세요.
 
 ## 2. 붙이는 방법
 
@@ -78,7 +76,7 @@ export async function enter(nickname, pin) {
 
 ## 3. 포트폴리오 조회 (홈·자산 시트)
 
-`GET /api/v1/portfolio/me`. 저장된 포트폴리오가 없으면 404예요. 저장은 `PUT /api/v1/portfolio/me`에 `{"holdings": [{"symbol", "name", "quantity", "price"}]}`를 보내요.
+`GET /api/v1/portfolio/me`. 아직 마을이 없으면 404예요(튜토리얼을 시작하면 생겨요). 건물은 매수·매도(8장)로 바뀌어요.
 
 ```json
 {
@@ -110,15 +108,15 @@ export async function enter(nickname, pin) {
 
 | 필드 | 뜻 | 화면에서 |
 |---|---|---|
-| `current_total_value` | 지금 시세로 계산한 마을 가치 | 홈의 총자산 |
+| `current_total_value` | 지금 시세로 계산한 마을 가치. **보유 종목만 합쳐요, 현금은 빠져요** | 홈의 마을 가치 |
 | `current_price`, `current_value` | 실시간 현재가, 그 가격 × 수량 | 자산 시트 |
-| `price`, `market_value`, `total_value` | 포트폴리오를 저장할 때의 가격과 금액 | 수익률 계산의 기준 |
-| `weight` | 저장 시점 금액 기준 비중(0–1) | 건물 크기 3단계 |
+| `price`, `market_value`, `total_value` | 평균 매입가, 매입 금액, 매입 금액 합계 | 수익률 계산의 기준 |
+| `weight` | 매입 금액 기준 비중(0–1) | 건물 크기 3단계 |
 | `sector_code`, `sector_slug` | KRICS 대분류(9개) | 건물 종류(`.glb` 선택) |
 | `group_name` | KRICS 중분류(24개) | 건물 정보 팝업 |
 
 - **값이 `null`일 때:** 키움 시세를 못 받으면 `current_price`가 `null`이에요. 이때 `current_total_value`는 저장 가격으로 대신 계산돼요. 종목 마스터에 없는 종목은 `sector_*`가 `null`이에요. 이런 종목은 기본 건물로 보여주세요.
-- **두 가지 금액:** `weight`는 저장 시점 금액 기준이라, 실시간 금액(`current_value`)으로 계산한 비중과 다를 수 있어요.
+- **두 가지 금액:** `weight`는 매입 금액 기준이라, 실시간 금액(`current_value`)으로 계산한 비중과 다를 수 있어요.
 
 **건물 종류: `sector_code` → 섹터**
 
@@ -161,6 +159,8 @@ export async function enter(nickname, pin) {
   "base_value": "4100000.00000000",
   "weighted_return_pct": "-0.41017876",
   "equal_weight_return_pct": "-0.41515791",
+  "won": true,
+  "reward": "50000",
   "card_results": [
     {
       "card_code": "tightening_shock",
@@ -186,6 +186,7 @@ export async function enter(nickname, pin) {
 }
 ```
 
+- **승패와 보상:** `won`, `reward`. 이기면 공격자 현금에 `reward`가 들어가요. 지금 규칙은 임시예요: 마을 피해율(`weighted_return_pct`)이 -10% 이하면 승리, 보상 50,000원.
 - **마을 전체 피해율:** `weighted_return_pct` (-0.41 = 41% 하락)
 - **건물별 피해율:** `impact_details[].impact_pct`. 건물이 부서지는 정도에 써요.
 - **원 단위 손익:** `base_value × weighted_return_pct`. 건물별 손익은 `보유금액 × impact_pct`예요.
@@ -224,7 +225,9 @@ export async function enter(nickname, pin) {
 
 여기 `sector`("반도체")는 모델 B가 쓰는 분류라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
 
-## 5. 실시간 시세만 따로: `GET /api/v1/prices`
+## 5. 시세, 종목, 차트
+
+### 5-1. 현재가: `GET /api/v1/prices`
 
 `GET /api/v1/prices?symbols=005930,000660` (한 번에 최대 50개). 매수 화면처럼 포트폴리오 밖 종목의 가격이 필요할 때 써요. 키움 키가 없는 서버에서는 503이에요.
 
@@ -238,9 +241,117 @@ export async function enter(nickname, pin) {
 }
 ```
 
-## 6. 아직 백엔드에 없는 것
+### 5-2. 종목 검색·섹터별 목록: `GET /api/v1/stocks`
+
+시가총액이 큰 순서로 와요. 조건은 함께 써도 돼요.
+- 검색: `GET /api/v1/stocks?q=현대` (이름 일부, 또는 코드 앞자리 `q=0059`)
+- 섹터별 상위 10개: `GET /api/v1/stocks?sector_code=50&limit=10`
+- `limit`는 1~100이고, 기본값은 20이에요.
+
+```json
+[{ "symbol": "005930", "name": "삼성전자", "market": "KOSPI", "sector_code": "50", "sector_name": "정보기술", "group_code": "5030", "group_name": "반도체 및 디스플레이", "market_cap": 1175102000208000, "market_cap_as_of": "2026-12-04T10:02:25Z" }]
+```
+
+- `market_cap`은 원 단위 정수예요. 계산식은 상장주식수 × **전일 종가**예요. 서버가 하루 한 번 키움에서 받아 와요. 첫 갱신 전에는 `null`이고, 목록 맨 뒤에 와요.
+- ETF는 아직 없어요.
+
+### 5-3. 차트: `GET /api/v1/charts/{symbol}?interval=minute|day`
+
+```json
+{
+  "symbol": "005930", "interval": "day", "as_of": "…",
+  "candles": [{ "time": "2026-12-04T00:00:00+09:00", "open": "207500", "high": "210500", "low": "188400", "close": "189700", "volume": "25758006" }]
+}
+```
+
+- `candles`는 오래된 것부터 와요. 가격은 수정주가예요.
+- `minute`: 1분봉 약 900개(이틀 정도, 시간외 포함)이고, 서버가 30초마다 새로 받아요. `day`: 일봉 약 600개이고, 10분마다 새로 받아요.
+- 실시간처럼 보이게 하려면 차트 화면에서 30초마다 다시 부르세요. 그 사이 마지막 봉은 `GET /prices`의 현재가로 움직여도 돼요.
+- 502: 키움이 차트를 못 줬어요(없는 종목 등). 503: 서버에 키움 키가 없어요.
+
+## 6. 현금: `GET /api/v1/cash/me`
+
+```json
+{
+  "balance": "1200000.00000000",
+  "entries": [
+    { "amount": "1100000.00000000", "reason": "tutorial_sell", "ref": "TUTORIAL", "created_at": "2026-12-04T10:02:11Z" }
+  ]
+}
+```
+
+- `balance`가 지금 현금이에요. `entries`는 최근 50건(최신순)이에요.
+- `reason`: `tutorial_grant`, `tutorial_buy`, `tutorial_reward`, `tutorial_sell`, `buy`, `sell`, `attack_reward`, `quest_reward`
+- 마을 가치(`current_total_value`)에는 현금이 들어가지 않아요. 홈에서 둘을 따로 보여줘요.
+
+## 7. 튜토리얼 (첫 방문)
+
+순서대로 불러요. 순서가 틀리면 409예요. 지금 단계는 `GET /api/v1/tutorial`의 `step`으로 알 수 있어요. 앱을 열 때 이걸 보고 `done`이 아니면 튜토리얼로 보내요.
+
+| `step` | 부를 API | 결과 |
+|---|---|---|
+| `start` | `POST /api/v1/tutorial/start` | 현금 1,000,000원 |
+| `buy` | `POST /api/v1/tutorial/buy` | 굳건주식 1주(1,000,000원), 마을에 첫 건물, 현금 0 |
+| `attack` | `POST /api/v1/tutorial/attack` `{"card_code": "pandemic"}` | 튜토리얼 마을(`tutorial-npc`) 공격, 무조건 승리, 현금 +100,000원 |
+| `sell` | `POST /api/v1/tutorial/sell` | 굳건주식이 1,100,000원(+10%)으로 올라 있고, 팔면 현금 1,200,000원 |
+| `done` | | 일반 게임 시작 |
+
+```json
+{ "step": "sell", "stock_symbol": "TUTORIAL", "stock_name": "굳건주식", "stock_price": "1100000", "cash_balance": "100000.00000000" }
+```
+
+- 공격 응답에는 위 필드에 `defender_id`, `won`, `reward`, `result`가 더 와요. `result`는 일반 공격의 `card_results[0]`과 같은 모양이라 같은 애니메이션을 쓰면 돼요.
+- 굳건주식은 `GET /portfolio/me`에 건물로 나와요(`symbol: "TUTORIAL"`, 섹터 없음). 공격에 이기면 `current_price`가 1,100,000으로 바뀌어요.
+
+## 8. 매수·매도: `POST /api/v1/orders`
+
+```json
+{ "symbol": "005930", "side": "buy", "quantity": 3 }
+```
+
+```json
+{
+  "order": { "id": "…", "symbol": "005930", "name": "삼성전자", "side": "buy", "quantity": "3", "price": "189700", "amount": "569100", "fee": "85", "tax": "0", "realized_pnl": null, "created_at": "…" },
+  "cash_balance": "630815.00000000"
+}
+```
+
+- 키움 현재가로 바로 체결돼요. 장이 닫혀 있어도 주문할 수 있고, 그때는 마지막 체결가로 체결돼요.
+- 수수료와 세금은 한국 기준 그대로예요. 원 미만은 버려요.
+  - 수수료: 매수와 매도 모두 0.015%(키움 비대면 온라인)
+  - 증권거래세: 매도만 0.20%(2026년 기준. 코스피는 거래세 0.05%와 농특세 0.15%이고, 코스닥은 0.20%)
+- 현금 변화는 매수가 `amount + fee`, 매도가 `amount − fee − tax`예요. 위 예시를 그대로 팔면 `fee` 85, `tax` 1138, `realized_pnl` −1223이에요.
+- `quantity`는 1 이상의 정수예요.
+- 매도하면 `realized_pnl`이 와요. 실현 손익 = (판 가격 − 평균 매입가) × 수량 − 매도 수수료 − 세금. 매수 수수료는 평균 매입가에 넣지 않아요.
+- 체결되면 `GET /portfolio/me`의 건물이 바뀌어요. 여기서 `price`는 **평균 매입가**, `market_value`는 매입 금액이에요.
+- 409: 현금이나 보유 수량이 모자라요. 404: 종목 마스터에 없는 종목(ETF는 아직 없어요). 503: 키움 시세를 못 받았어요.
+- 주문 내역: `GET /api/v1/orders/me` (최신순 100건)
+- 마을은 주문으로만 바뀌어요. 현금으로 건물(주식)을 사서 마을을 만들어요. 예전 `PUT /portfolio/me`는 없어졌어요(405).
+
+## 9. 퀘스트
+
+미션이 아직 정해지지 않아서 틀만 있어요. 퀘스트는 KRICS 섹터마다 하나씩 9개예요(`sector_10` … `sector_90`). 제목·미션 문구·장(`chapter`)은 `app/data/quests.json`에서 바꿔요.
+
+- 보상은 장마다 올라가요: 1장 100,000원, 2장 200,000원, … (`chapter` × 100,000). 장 구성이 아직 없어서 지금은 모두 1장이에요.
+- `GET /api/v1/quests`: `[{ "code": "sector_50", "title": "정보기술 위기 학습", "sector_code": "50", "mission": "…", "chapter": 1, "reward": "100000", "completed": false, "completed_at": null }]`
+- `POST /api/v1/quests/{code}/complete`: 앱이 미션을 끝냈다고 알리면 완료 처리하고 보상을 줘요. 한 번만 돼요(두 번째는 409).
+
+## 10. PvP
+
+1. **상대 찾기:** `GET /api/v1/villages` → 건물이 있는 다른 마을 최대 20개(무작위): `[{ "owner_id": "개미왕", "buildings": 3 }]`
+2. **상대 마을 보기:** `GET /api/v1/villages/{owner_id}` → `GET /portfolio/me`와 같은 모양이에요. 종목·섹터·실시간 가치를 보여줘요.
+3. **공격:** `POST /api/v1/attacks` (4-1). `won`, `reward`가 와요.
+4. **받은 공격 기록:** `GET /api/v1/attacks/received` → 최신순 50건. 하나를 열 때는 `GET /api/v1/attacks/{id}`.
+
+```json
+[{ "id": "…", "attacker_id": "개미왕", "defender_id": "나", "attacked_at": "…", "card_code": "financial_crisis", "card_name": "금융위기", "weighted_return_pct": "-0.18851023", "won": true }]
+```
+
+- 공격받아도 방어자의 보유 종목과 현금은 바뀌지 않아요(기획서에서 논의 중).
+- 같은 상대를 계속 공격하는 것도 지금은 막지 않아요(쿨타임 미정).
+
+## 11. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.
-- 플레이어 현금, 매수·매도 주문
-- 섹터별 시가총액 상위 10개, 종목 검색
-- 튜토리얼(굳건주식), 퀘스트와 진행 상황
+- ETF, 티어
+- 진지 모드의 편집본·비교·프리셋

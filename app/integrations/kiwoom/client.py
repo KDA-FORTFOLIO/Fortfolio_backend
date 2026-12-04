@@ -1,4 +1,5 @@
-"""Kiwoom REST client: access token and the current price of one stock (ka10001).
+"""Kiwoom REST client: access token, current price (ka10001), market list (ka10099)
+and minute/day charts (ka10080/ka10081).
 
 Kiwoom answers business errors with HTTP 200; success or failure is only in
 the body's return_code. Numbers come back as strings, and price fields carry
@@ -26,6 +27,8 @@ WS_URLS = {
 }
 TOKEN_PATH = "/oauth2/token"
 STOCK_INFO_PATH = "/api/dostk/stkinfo"
+CHART_PATH = "/api/dostk/chart"
+MARKET_CODES = {"KOSPI": "0", "KOSDAQ": "10"}
 TOKEN_EXPIRED = "8005"
 KST = timezone(timedelta(hours=9))
 MIN_INTERVAL_SECONDS = 0.2  # Kiwoom's own examples space REST calls 0.2 s apart.
@@ -47,6 +50,16 @@ class Quote:
     change_rate: Decimal | None  # 등락율, %, signed
     as_of: datetime
     source: str  # "rest" or "realtime"
+
+
+@dataclass(frozen=True)
+class Candle:
+    time: datetime  # KST: the minute's time, or midnight of the day
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
 
 
 def to_decimal(value: object) -> Decimal | None:
@@ -173,6 +186,31 @@ class KiwoomClient:
             as_of=datetime.now(timezone.utc),
             source="rest",
         )
+
+    async def market_list(self, market: str) -> list[dict]:
+        """Every listed stock in KOSPI or KOSDAQ (ka10099): code, name, listCount, lastPrice (previous close)."""
+        data = await self.post(STOCK_INFO_PATH, "ka10099", {"mrkt_tp": MARKET_CODES[market]})
+        return list(data.get("list") or [])
+
+    async def chart(self, symbol: str, interval: str) -> list[Candle]:
+        """Adjusted candles, oldest first: 1-minute bars (ka10080, about 900) or days (ka10081, about 600)."""
+        if interval == "minute":
+            data = await self.post(CHART_PATH, "ka10080", {"stk_cd": symbol, "tic_scope": "1", "upd_stkpc_tp": "1"})
+            rows, time_key, time_format = data.get("stk_min_pole_chart_qry"), "cntr_tm", "%Y%m%d%H%M%S"
+        else:
+            today = datetime.now(KST).strftime("%Y%m%d")
+            data = await self.post(CHART_PATH, "ka10081", {"stk_cd": symbol, "base_dt": today, "upd_stkpc_tp": "1"})
+            rows, time_key, time_format = data.get("stk_dt_pole_chart_qry"), "dt", "%Y%m%d"
+        candles = []
+        for row in rows or []:
+            values = [to_price(row.get(k)) for k in ("open_pric", "high_pric", "low_pric", "cur_prc")]
+            if None in values or not row.get(time_key):
+                continue
+            candles.append(Candle(
+                datetime.strptime(row[time_key], time_format).replace(tzinfo=KST),
+                *values, to_decimal(row.get("trde_qty")) or Decimal(0),
+            ))
+        return candles[::-1]
 
     @staticmethod
     def _json(response: httpx.Response) -> dict:

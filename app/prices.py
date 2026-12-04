@@ -16,12 +16,13 @@ import httpx
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
-from app.integrations.kiwoom.client import KiwoomClient, KiwoomError, Quote
+from app.integrations.kiwoom.client import Candle, KiwoomClient, KiwoomError, Quote
 from app.integrations.kiwoom.realtime import RealtimeFeed
 
 log = logging.getLogger(__name__)
 
 REST_TTL = timedelta(seconds=60)
+CHART_TTL = {"minute": timedelta(seconds=30), "day": timedelta(minutes=10)}
 
 
 class PriceService:
@@ -30,6 +31,8 @@ class PriceService:
         self._cache: dict[str, Quote] = {}
         self._rest_ttl = rest_ttl
         self._fetch_lock = asyncio.Lock()
+        self._charts: dict[tuple[str, str], tuple[datetime, list[Candle]]] = {}
+        self._chart_lock = asyncio.Lock()
         self.feed = RealtimeFeed(client, self._store) if realtime else None
 
     def _store(self, quote: Quote) -> None:
@@ -57,6 +60,20 @@ class PriceService:
                     log.warning("price for %s failed: %s", symbol, error)
         found = {s: self._cache[s] for s in symbols if s in self._cache}
         return found, [s for s in symbols if s not in found]
+
+    @property
+    def client(self) -> KiwoomClient:
+        return self._client
+
+    async def chart(self, symbol: str, interval: str) -> tuple[datetime, list[Candle]]:
+        """Candles fetched at most once per CHART_TTL per symbol and interval; raises KiwoomError."""
+        key = (symbol, interval)
+        async with self._chart_lock:
+            cached = self._charts.get(key)
+            if cached is None or datetime.now(timezone.utc) - cached[0] >= CHART_TTL[interval]:
+                # shortcut: the cache keeps every symbol ever charted; add eviction if memory grows.
+                cached = self._charts[key] = (datetime.now(timezone.utc), await self._client.chart(symbol, interval))
+        return cached
 
     def start(self) -> None:
         if self.feed is not None:

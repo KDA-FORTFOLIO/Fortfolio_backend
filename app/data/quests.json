@@ -1,0 +1,65 @@
+[
+  {
+    "code": "sector_10",
+    "title": "에너지화학 위기 학습",
+    "sector_code": "10",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_20",
+    "title": "소재 위기 학습",
+    "sector_code": "20",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_30",
+    "title": "산업재 위기 학습",
+    "sector_code": "30",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_40",
+    "title": "모빌리티 위기 학습",
+    "sector_code": "40",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_50",
+    "title": "정보기술 위기 학습",
+    "sector_code": "50",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_60",
+    "title": "금융 및 부동산 위기 학습",
+    "sector_code": "60",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_70",
+    "title": "소비재 위기 학습",
+    "sector_code": "70",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_80",
+    "title": "헬스케어 위기 학습",
+    "sector_code": "80",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  },
+  {
+    "code": "sector_90",
+    "title": "미디어·콘텐츠 위기 학습",
+    "sector_code": "90",
+    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
+    "chapter": 1
+  }
+]

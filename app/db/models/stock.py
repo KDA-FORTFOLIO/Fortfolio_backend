@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, ForeignKey, SmallInteger, String
+from sqlalchemy import Date, DateTime, ForeignKey, Numeric, SmallInteger, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -36,6 +37,9 @@ class Stock(Base):
     group_code: Mapped[str] = mapped_column(ForeignKey("krics_sectors.code"), index=True)
     source: Mapped[str] = mapped_column(String(10))
     classified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Listed shares x previous close, in won; refreshed daily from Kiwoom ka10099.
+    market_cap: Mapped[Decimal | None] = mapped_column(Numeric(24, 0), nullable=True, index=True)
+    market_cap_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
     sector: Mapped[KricsSector] = relationship(foreign_keys=[sector_code], lazy="joined")

@@ -5,28 +5,35 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import current_user_id
 from app.db.models import Attack, AttackCardResult, AttackHoldingSnapshot, Portfolio, PortfolioHolding, Stock
-from app.db.models.game import utc_now
 from app.db.session import get_db
 from app.schemas.game import (
     AttackInput,
+    AttackSummaryView,
     AttackView,
     CardView,
     PortfolioHoldingView,
-    PortfolioSyncInput,
     PortfolioView,
     StressTestInput,
     StressTestView,
+    VillageSummaryView,
 )
+from app.services import tutorial
+from app.services.economy import add_cash, cash_reasons
 from app.stress.bundle import Bundle, Card, get_bundle
 from app.stress.engine import Position, play_card, stress_test
 
 router = APIRouter()
+
+# shortcut: provisional PvP rule until the team decides (기획서 7장): a win is village damage
+# of 10% or more on the weighted average, paid a flat 50,000. Repeat attacks are not limited.
+PVP_WIN_DAMAGE = Decimal("-0.10")
+PVP_REWARD = Decimal("50000")
 
 
 def _portfolio_view(portfolio: Portfolio) -> PortfolioView:
@@ -53,7 +60,7 @@ def _portfolio_view(portfolio: Portfolio) -> PortfolioView:
 
 async def _with_sector_and_price(view: PortfolioView, db: AsyncSession, request: Request) -> PortfolioView:
     """Add each holding's KRICS sector and live price, and the village value at those prices."""
-    symbols = [item.symbol for item in view.holdings]
+    symbols = [item.symbol for item in view.holdings if item.symbol != tutorial.STOCK_SYMBOL]
     stocks = {}
     if symbols:
         stocks = {stock.symbol: stock for stock in await db.scalars(select(Stock).where(Stock.symbol.in_(symbols)))}
@@ -64,6 +71,10 @@ async def _with_sector_and_price(view: PortfolioView, db: AsyncSession, request:
         if stock is not None:
             item.sector_code, item.sector_name, item.sector_slug = stock.sector.code, stock.sector.name, stock.sector.slug
             item.group_code, item.group_name = stock.group.code, stock.group.name
+        if item.symbol == tutorial.STOCK_SYMBOL:
+            item.current_price = tutorial.stock_price(await cash_reasons(db, view.owner_id))
+            item.current_value = item.quantity * item.current_price
+            continue
         quote = quotes.get(item.symbol)
         if quote is not None:
             item.current_price, item.price_as_of = quote.price, quote.as_of
@@ -165,47 +176,11 @@ def _attack_view(attack: Attack, include_holdings: bool = False) -> AttackView:
         base_value=attack.base_value,
         weighted_return_pct=attack.weighted_return_pct,
         equal_weight_return_pct=attack.equal_weight_return_pct,
+        won=attack.won,
+        reward=attack.reward,
         card_results=results,
         holdings=holdings,
     )
-
-
-@router.put("/portfolio/me", response_model=PortfolioView, tags=["portfolio"])
-async def save_portfolio(
-    payload: PortfolioSyncInput,
-    request: Request,
-    user_id: str = Depends(current_user_id),
-    db: AsyncSession = Depends(get_db),
-):
-    """Save the current account composition; Kiwoom sync will call this service path later."""
-    symbols = [item.symbol for item in payload.holdings]
-    if len(symbols) != len(set(symbols)):
-        raise HTTPException(status_code=422, detail="Each symbol may appear only once")
-
-    portfolio = await _saved_portfolio(db, user_id)
-    if portfolio is None:
-        portfolio = Portfolio(owner_id=user_id)
-        db.add(portfolio)
-    else:
-        portfolio.holdings.clear()
-        await db.flush()
-        portfolio.synced_at = utc_now()
-    for item in payload.holdings:
-        portfolio.holdings.append(
-            PortfolioHolding(
-                symbol=item.symbol,
-                name=item.name,
-                quantity=item.quantity,
-                price=item.price,
-                market_value=item.quantity * item.price,
-                asset_group=item.asset_group,
-            )
-        )
-    await db.flush()
-    await db.refresh(portfolio, attribute_names=["holdings"])
-    view = _portfolio_view(portfolio)
-    await db.commit()
-    return await _with_sector_and_price(view, db, request)
 
 
 @router.get("/portfolio/me", response_model=PortfolioView, tags=["portfolio"])
@@ -252,6 +227,7 @@ async def create_attack(
 
     seed = secrets.randbits(63)
     outcome = play_card(bundle, card, _positions(portfolio.holdings, base_value), seed)
+    won = _pct(outcome["weighted_return_pct"]) <= PVP_WIN_DAMAGE
 
     attack = Attack(
         attacker_id=attacker_id,
@@ -260,6 +236,8 @@ async def create_attack(
         base_value=base_value,
         weighted_return_pct=_pct(outcome["weighted_return_pct"]),
         equal_weight_return_pct=_pct(outcome["equal_weight_return_pct"]),
+        won=won,
+        reward=PVP_REWARD if won else Decimal("0"),
         holdings=[
             AttackHoldingSnapshot(
                 symbol=holding.symbol,
@@ -287,6 +265,9 @@ async def create_attack(
         ],
     )
     db.add(attack)
+    await db.flush()
+    if won:
+        add_cash(db, attacker_id, PVP_REWARD, "attack_reward", str(attack.id))
     await db.commit()
 
     attack = await db.scalar(
@@ -295,6 +276,59 @@ async def create_attack(
         .options(selectinload(Attack.card_results), selectinload(Attack.holdings))
     )
     return _attack_view(attack)
+
+
+@router.get("/attacks/received", response_model=list[AttackSummaryView], tags=["attacks"])
+async def received_attacks(user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
+    """Attacks on my village, newest first (at most 50). Open one with GET /attacks/{id}."""
+    attacks = await db.scalars(
+        select(Attack)
+        .where(Attack.defender_id == user_id)
+        .options(selectinload(Attack.card_results))
+        .order_by(Attack.attacked_at.desc())
+        .limit(50)
+    )
+    return [
+        AttackSummaryView(
+            id=attack.id,
+            attacker_id=attack.attacker_id,
+            defender_id=attack.defender_id,
+            attacked_at=attack.attacked_at,
+            card_code=attack.card_results[0].card_code,
+            card_name=attack.card_results[0].card_name,
+            weighted_return_pct=attack.weighted_return_pct,
+            won=attack.won,
+        )
+        for attack in attacks
+    ]
+
+
+@router.get("/villages", response_model=list[VillageSummaryView], tags=["villages"])
+async def list_villages(user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
+    """Up to 20 other villages with at least one building, in random order, to pick an opponent."""
+    rows = await db.execute(
+        select(Portfolio.owner_id, func.count(PortfolioHolding.id))
+        .join(PortfolioHolding)
+        .where(Portfolio.owner_id != user_id)
+        .group_by(Portfolio.owner_id)
+        .order_by(func.random())
+        .limit(20)
+    )
+    return [VillageSummaryView(owner_id=owner_id, buildings=count) for owner_id, count in rows]
+
+
+@router.get("/villages/{owner_id}", response_model=PortfolioView, tags=["villages"])
+async def get_village(
+    owner_id: str,
+    request: Request,
+    _: str = Depends(current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    """Another player's village before attacking: buildings, sectors and live values."""
+    portfolio = await _saved_portfolio(db, owner_id)
+    if portfolio is None or not portfolio.holdings:
+        raise HTTPException(status_code=404, detail="Village not found")
+    return await _with_sector_and_price(_portfolio_view(portfolio), db, request)
 
 
 @router.get("/attacks/{attack_id}", response_model=AttackView, tags=["attacks"])

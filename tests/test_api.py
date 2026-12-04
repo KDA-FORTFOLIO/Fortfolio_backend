@@ -1,19 +1,30 @@
+from decimal import Decimal
+
 import pytest
 
 from app.core.config import settings
+from app.db.models import Portfolio, PortfolioHolding
+from app.db.session import get_db
+from app.main import app
 
 pytestmark = pytest.mark.anyio
 
 ATTACKER = {"X-Debug-User-ID": "attacker"}
 DEFENDER = {"X-Debug-User-ID": "defender"}
 
-HOLDINGS = {
-    "holdings": [
-        {"symbol": "005930", "name": "삼성전자", "quantity": "10", "price": "70000", "asset_group": "반도체"},
-        {"symbol": "003490", "name": "대한항공", "quantity": "20", "price": "25000", "asset_group": "항공"},
-        {"symbol": "999999", "name": "미분석종목", "quantity": "1", "price": "10000"},
-    ]
-}
+HOLDINGS = [("005930", "삼성전자", 10, 70000), ("003490", "대한항공", 20, 25000), ("999999", "미분석종목", 1, 10000)]
+
+
+async def seed_village(owner_id: str, holdings=HOLDINGS) -> None:
+    """Write a village straight to the DB; in the game only orders change one."""
+    sessions = app.dependency_overrides[get_db]()
+    db = await anext(sessions)
+    db.add(Portfolio(owner_id=owner_id, holdings=[
+        PortfolioHolding(symbol=s, name=n, quantity=Decimal(q), price=Decimal(p), market_value=Decimal(q * p))
+        for s, n, q, p in holdings
+    ]))
+    await db.commit()
+    await sessions.aclose()
 
 
 async def test_cards_come_from_bundle(client):
@@ -30,7 +41,7 @@ async def test_cards_come_from_bundle(client):
 
 
 async def test_attack_flow(client):
-    assert (await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)).status_code == 200
+    await seed_village("defender")
 
     response = await client.post(
         "/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=ATTACKER
@@ -53,7 +64,7 @@ async def test_attack_flow(client):
 
 
 async def test_attack_rejections(client):
-    await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)
+    await seed_village("defender")
     own = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=DEFENDER)
     assert own.status_code == 422
     unknown = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "nope"}, headers=ATTACKER)
@@ -63,7 +74,7 @@ async def test_attack_rejections(client):
 
 
 async def test_stress_test_my_portfolio(client):
-    await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)
+    await seed_village("defender")
     response = await client.post(
         "/api/v1/stress-tests/me", json={"card_code": "financial_crisis", "simulations": 2000}, headers=DEFENDER
     )
@@ -76,7 +87,7 @@ async def test_stress_test_my_portfolio(client):
 @pytest.mark.parametrize("env", ["local", "development"])
 async def test_debug_identity_allowed_on_dev_servers(client, monkeypatch, env):
     monkeypatch.setattr(settings, "app_env", env)
-    await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)
+    await seed_village("defender")
     assert (await client.get("/api/v1/portfolio/me", headers=DEFENDER)).status_code == 200
 
 
@@ -87,12 +98,8 @@ async def test_debug_identity_rejected_in_production(client, monkeypatch):
 
 
 async def test_portfolio_has_sector_and_live_price(client):
-    from decimal import Decimal
-
     from app.db.models import KricsSector, Stock
-    from app.db.session import get_db
     from app.integrations.kiwoom.client import KiwoomClient
-    from app.main import app
     from app.prices import PriceService
     from tests.test_prices import SAMSUNG, kiwoom_transport
 
@@ -107,7 +114,8 @@ async def test_portfolio_has_sector_and_live_price(client):
     await sessions.aclose()
 
     # Without Kiwoom keys: sectors still come back, and the village is valued at the saved prices.
-    body = (await client.put("/api/v1/portfolio/me", json=HOLDINGS, headers=DEFENDER)).json()
+    await seed_village("defender")
+    body = (await client.get("/api/v1/portfolio/me", headers=DEFENDER)).json()
     samsung, unknown = body["holdings"][0], body["holdings"][2]
     assert (samsung["sector_code"], samsung["sector_slug"], samsung["group_name"]) == ("50", "it", "반도체 및 디스플레이")
     assert samsung["current_price"] is None and unknown["sector_code"] is None

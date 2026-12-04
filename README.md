@@ -80,7 +80,7 @@ Every table has row level security enabled with no policies. The API connects as
 
 ## Game flow (MVP: one card out of six)
 
-1. `PUT /api/v1/portfolio/me` saves the latest account holdings that make up the user's village. Attacks never call Kiwoom; the future Kiwoom adapter updates this saved portfolio.
+1. A new player runs the tutorial (`/api/v1/tutorial/*`) and starts the game with 1,200,000 game cash. `POST /api/v1/orders` then buys and sells at the live Kiwoom price; the village (`GET /api/v1/portfolio/me`) is the game portfolio, valued without cash. Orders are open at any hour, with Korean commission (0.015%) and sell tax (0.20%). Cash is the sum of `cash_ledger` rows, and orders are the only way to change a village. `GET /api/v1/stocks` searches the stock master by market cap, refreshed daily from Kiwoom, and `GET /api/v1/charts/{symbol}` returns minute or day candles. The full API contract is in `docs/FRONTEND_GUIDE.md`.
 2. `GET /api/v1/cards` lists the six cards with their factor shocks, baseline period, causal chain and commentary.
 3. `POST /api/v1/attacks` with `{"defender_id", "card_code"}` plays one card against the defender's saved portfolio. Each holding (building) gets
 

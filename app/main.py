@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,6 +8,7 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.db.session import engine
 from app.prices import build_price_service
+from app.services import market_cap
 from app.stress.bundle import get_bundle
 
 
@@ -16,9 +18,13 @@ async def lifespan(app: FastAPI):
     get_bundle()
     # Without Kiwoom keys the API still runs; /prices answers 503.
     app.state.prices = build_price_service()
+    refresher = None
     if app.state.prices is not None:
         app.state.prices.start()
+        refresher = asyncio.create_task(market_cap.keep_fresh(app.state.prices.client))
     yield
+    if refresher is not None:
+        refresher.cancel()
     if app.state.prices is not None:
         await app.state.prices.aclose()
     await engine.dispose()

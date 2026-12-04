@@ -14,10 +14,6 @@ class HoldingInput(BaseModel):
     asset_group: str | None = Field(default=None, max_length=100)
 
 
-class PortfolioSyncInput(BaseModel):
-    holdings: list[HoldingInput] = Field(max_length=200)
-
-
 class PortfolioHoldingView(HoldingInput):
     market_value: Decimal
     weight: Decimal
@@ -114,8 +110,27 @@ class AttackView(BaseModel):
     base_value: Decimal
     weighted_return_pct: Decimal
     equal_weight_return_pct: Decimal
+    # Win and game cash paid to the attacker (provisional rule, see app/api/routes/game.py).
+    won: bool
+    reward: Decimal
     card_results: list[AttackCardResultView]
     holdings: list[PortfolioHoldingView] = Field(default_factory=list)
+
+
+class AttackSummaryView(BaseModel):
+    id: UUID
+    attacker_id: str
+    defender_id: str
+    attacked_at: datetime
+    card_code: str
+    card_name: str
+    weighted_return_pct: Decimal
+    won: bool
+
+
+class VillageSummaryView(BaseModel):
+    owner_id: str
+    buildings: int
 
 
 class StressTestInput(BaseModel):

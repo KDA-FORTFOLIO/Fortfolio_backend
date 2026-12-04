@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, JSON, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, JSON, Numeric, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -59,6 +59,9 @@ class Attack(Base):
     base_value: Mapped[Decimal] = mapped_column(Numeric(24, 8))
     weighted_return_pct: Mapped[Decimal] = mapped_column(Numeric(12, 8))
     equal_weight_return_pct: Mapped[Decimal] = mapped_column(Numeric(12, 8))
+    won: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Game cash paid to the attacker for a win (also in cash_ledger).
+    reward: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
     holdings: Mapped[list["AttackHoldingSnapshot"]] = relationship(
         back_populates="attack", cascade="all, delete-orphan"
     )
