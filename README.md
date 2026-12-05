@@ -1,6 +1,6 @@
 # Fortfolio Backend
 
-FastAPI + PostgreSQL backend for Fortfolio. It stores the latest saved portfolio used to render a village, lets a player hit another village with one of six attack cards, and saves each result separately from the village. Card effects come from the offline stress-test analysis (model B) published as a versioned bundle. Players sign in with a nickname and a 4-digit PIN. Kiwoom account synchronization is still pending.
+FastAPI + PostgreSQL backend for Fortfolio. It stores the latest saved portfolio used to render a village, lets a player hit another village with one of six attack cards, and saves each result separately from the village. Card effects come from the offline stress-test analysis (model B) published as a versioned bundle. Players sign in with a nickname and a 4-digit PIN. There is no serious (analysis) mode; it was dropped.
 
 ## Local setup
 
@@ -93,7 +93,7 @@ Every table has row level security enabled with no policies. The API connects as
 
    The result stores the card code, analysis version, random seed and noise scale, so it can be replayed. Both the holding-weighted and the equal-weight portfolio impact are stored because the team has not chosen one yet. Each building also gets the factor contributions and a reason line naming its largest factor.
 4. `GET /api/v1/attacks/{attack_id}` returns the saved record to either participant; the defender also receives the holdings snapshot.
-5. `POST /api/v1/stress-tests/me` (serious mode) runs one card up to 10,000 times against your own saved portfolio and returns the median, worst 5% and best 5% per building and for the portfolio. Nothing is stored.
+5. A win pays the attacker once per village state: attacking the same unchanged village again wins no reward. `GET /api/v1/tier/me` ranks a player bronze to master by cash plus village value.
 
 Holdings without a model in the bundle use a sector proxy, then a market proxy; if neither is published they take no damage and are marked `unmodeled`.
 

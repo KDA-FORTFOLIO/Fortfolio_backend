@@ -81,7 +81,6 @@ class Card(BaseModel):
 
 class Params(BaseModel):
     game_noise_scale: float = Field(default=1.0, ge=0, le=2)
-    serious_simulations: int = Field(default=10_000, ge=100, le=10_000)
 
 
 class Bundle(BaseModel):

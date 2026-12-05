@@ -7,7 +7,7 @@ impact = exp(beta . s + noise + layer3) - 1
 * noise   T calendar months of residuals, the same months for every stock
 * layer3  event-specific sector adjustment, only where the analysis confirmed one
 
-The game plays one seeded simulation; the serious mode summarises many.
+The game plays one seeded simulation per attack.
 """
 
 from __future__ import annotations
@@ -192,46 +192,4 @@ def play_card(
         "weighted_return_pct": float(weighted[0]),
         "equal_weight_return_pct": float(equal[0]),
         "impact_details": details,
-    }
-
-
-def _summary(values: np.ndarray) -> dict:
-    p05, p50, p95 = np.percentile(values, [5, 50, 95])
-    return {
-        "p05": round(float(p05), 6),
-        "median": round(float(p50), 6),
-        "p95": round(float(p95), 6),
-        "mean": round(float(values.mean()), 6),
-    }
-
-
-def stress_test(
-    bundle: Bundle,
-    card: Card,
-    positions: list[Position],
-    simulations: int,
-    seed: int | None = None,
-) -> dict:
-    """Serious mode: the full distribution with unscaled noise."""
-    resolved = resolve_positions(bundle, positions)
-    rng = np.random.default_rng(seed)
-    impacts = np.expm1(simulate_log_returns(bundle, card, resolved, simulations, rng, 1.0))
-    weights = np.array([item.position.weight for item in resolved])
-    weighted, equal = portfolio_returns(impacts, weights)
-    return {
-        "simulations": simulations,
-        "weighted_return": _summary(weighted),
-        "equal_weight_return": _summary(equal),
-        "holdings": [
-            {
-                "symbol": item.position.symbol,
-                "name": item.position.name,
-                "weight": round(item.position.weight, 8),
-                "sector": item.sector,
-                "model_source": item.source,
-                "impact": _summary(impacts[:, index]),
-                **explain(bundle, card, item),
-            }
-            for index, item in enumerate(resolved)
-        ],
     }

@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.stress.bundle import DEFAULT_BUNDLE_PATH, Bundle, load_bundle
-from app.stress.engine import Position, play_card, resolve_positions, simulate_log_returns, stress_test
+from app.stress.engine import Position, play_card, resolve_positions, simulate_log_returns
 
 
 @pytest.fixture
@@ -138,13 +138,6 @@ def test_beta_uncertainty_spreads_results():
     log_returns = simulate_log_returns(bundle, bundle.cards[0], resolved, 20_000, np.random.default_rng(5))
     assert log_returns[:, 0].mean() == pytest.approx(-0.2, abs=0.002)
     assert log_returns[:, 0].std() == pytest.approx(math.sqrt(0.04) * 0.2, rel=0.03)
-
-
-def test_serious_mode_median_near_point_estimate(bundle):
-    card = bundle.card("tightening_shock")
-    result = stress_test(bundle, card, [Position("035720", "카카오", 1.0)], 10_000, seed=11)
-    assert result["holdings"][0]["impact"]["median"] == pytest.approx(point_impact(bundle, "tightening_shock", "035720"), abs=0.02)
-    assert result["weighted_return"]["p05"] < result["weighted_return"]["median"] < result["weighted_return"]["p95"]
 
 
 @pytest.mark.parametrize(

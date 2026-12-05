@@ -1,9 +1,11 @@
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.api.routes import game as game_routes
-from app.db.models import KricsSector, Stock
+from app.db.models import KricsSector, Portfolio, Stock
 from app.db.session import get_db
 from app.integrations.kiwoom.client import KiwoomClient
 from app.main import app
@@ -149,11 +151,42 @@ async def test_pvp_find_view_attack_and_record(client, monkeypatch):
     assert won["won"] is True and Decimal(won["reward"]) == game_routes.PVP_REWARD
     assert await cash(client) == game_routes.PVP_REWARD
 
+    again = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
+    assert again["won"] is True and Decimal(again["reward"]) == 0  # same village: no second reward
+    assert await cash(client) == game_routes.PVP_REWARD
+
+    sessions = app.dependency_overrides[get_db]()
+    db = await anext(sessions)
+    village = await db.scalar(select(Portfolio).where(Portfolio.owner_id == "rival").options(selectinload(Portfolio.holdings)))
+    village.holdings[0].quantity += 1  # the rival bought one more share
+    await db.commit()
+    await sessions.aclose()
+    changed = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
+    assert Decimal(changed["reward"]) == game_routes.PVP_REWARD
+    assert await cash(client) == 2 * game_routes.PVP_REWARD
+
     monkeypatch.setattr(game_routes, "PVP_WIN_DAMAGE", Decimal("-1"))  # no attack can win
     lost = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "won_crash"}, headers=ME)).json()
     assert lost["won"] is False and Decimal(lost["reward"]) == 0
-    assert await cash(client) == game_routes.PVP_REWARD
+    assert await cash(client) == 2 * game_routes.PVP_REWARD
 
     received = (await client.get("/api/v1/attacks/received", headers=RIVAL)).json()
-    assert [(a["card_code"], a["won"]) for a in received] == [("won_crash", False), ("pandemic", True)]
+    assert [(a["card_code"], a["won"]) for a in received] == [("won_crash", False), ("pandemic", True), ("pandemic", True), ("pandemic", True)]
     assert (await client.get("/api/v1/attacks/received", headers=ME)).json() == []
+
+
+async def test_tier_counts_cash_and_village(client, monkeypatch):
+    body = (await client.get("/api/v1/tier/me", headers=ME)).json()
+    assert (body["tier"], Decimal(body["total_assets"]), body["next_tier"]) == ("bronze", 0, "silver")
+
+    await client.post("/api/v1/tutorial/start", headers=ME)
+    await client.post("/api/v1/tutorial/buy", headers=ME)  # all cash now sits in one building
+    body = (await client.get("/api/v1/tier/me", headers=ME)).json()
+    assert (Decimal(body["cash"]), Decimal(body["village_value"]), Decimal(body["total_assets"])) == (0, 1000000, 1000000)
+
+    monkeypatch.setattr(game_routes, "TIERS", [("bronze", Decimal(0)), ("silver", Decimal(500000)), ("master", Decimal(10**12))])
+    body = (await client.get("/api/v1/tier/me", headers=ME)).json()
+    assert (body["tier"], body["next_tier"], Decimal(body["next_tier_at"])) == ("silver", "master", 10**12)
+    monkeypatch.setattr(game_routes, "TIERS", [("bronze", Decimal(0)), ("master", Decimal(1))])
+    body = (await client.get("/api/v1/tier/me", headers=ME)).json()
+    assert (body["tier"], body["next_tier"], body["next_tier_at"]) == ("master", None, None)

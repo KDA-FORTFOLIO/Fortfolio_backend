@@ -44,8 +44,7 @@
     }
   ],
   "params": {
-    "game_noise_scale": 1.0,
-    "serious_simulations": 10000
+    "game_noise_scale": 1.0
   },
   "residual_months": [],
   "stocks": {

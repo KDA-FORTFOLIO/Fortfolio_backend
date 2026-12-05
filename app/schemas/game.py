@@ -133,36 +133,16 @@ class VillageSummaryView(BaseModel):
     buildings: int
 
 
-class StressTestInput(BaseModel):
-    card_code: str = Field(min_length=1, max_length=80)
-    simulations: int | None = Field(default=None, ge=100, le=10_000)
+Tier = Literal["bronze", "silver", "gold", "platinum", "diamond", "master"]
 
 
-class DistributionView(BaseModel):
-    p05: float
-    median: float
-    p95: float
-    mean: float
-
-
-class StressHoldingView(BaseModel):
-    symbol: str
-    name: str
-    weight: float
-    sector: str | None
-    model_source: Literal["symbol", "sector", "market", "unmodeled"]
-    impact: DistributionView
-    factor_contributions: dict[str, float]
-    top_factor: str | None
-    reason: str
-    sector_effect: SectorEffectView | None
-
-
-class StressTestView(BaseModel):
-    card_code: str
-    card_name: str
-    analysis_version: str
-    simulations: int
-    weighted_return: DistributionView
-    equal_weight_return: DistributionView
-    holdings: list[StressHoldingView]
+class TierView(BaseModel):
+    cash: Decimal
+    # Village at live prices (current_total_value of GET /portfolio/me).
+    village_value: Decimal
+    # cash + village_value
+    total_assets: Decimal
+    tier: Tier
+    # null at master
+    next_tier: Tier | None
+    next_tier_at: Decimal | None

@@ -134,14 +134,9 @@ export async function enter(nickname, pin) {
 
 건물 파일 이름을 slug와 맞추면 편해요(예: `information_technology_large.glb`).
 
-## 4. 모델 B 결과 (공격 연출·분석 화면)
+## 4. 모델 B 결과 (공격 연출)
 
-모델 B 결과를 주는 API는 두 개예요. 화면마다 쓰는 쪽이 달라요.
-
-| 화면 | API | 주는 값 |
-|---|---|---|
-| 공격 애니메이션, 승패 | `POST /api/v1/attacks` | 한 번 실행해서 확정된 결과(저장됨) |
-| 내 포트폴리오 위험 분석 | `POST /api/v1/stress-tests/me` | 수천 번 돌린 분포: 나쁠 때(`p05`) / 보통(`median`) / 좋을 때(`p95`) |
+모델 B 결과는 공격(`POST /api/v1/attacks`)으로만 받아요. 한 번 실행해서 확정된 결과가 저장돼요. 진지 모드(위험 분석)는 하지 않기로 해서 없앴어요(2026-12-05).
 
 카드 목록은 `GET /api/v1/cards`예요. 카드 코드는 `tightening_shock`(긴축 쇼크), `financial_crisis`(금융위기), `pandemic`(팬데믹), `war_outbreak`(전쟁 발발), `supply_oil_shock`(공급발 유가 쇼크), `won_crash`(원화 급락)예요.
 
@@ -187,6 +182,7 @@ export async function enter(nickname, pin) {
 ```
 
 - **승패와 보상:** `won`, `reward`. 이기면 공격자 현금에 `reward`가 들어가요. 지금 규칙은 임시예요: 마을 피해율(`weighted_return_pct`)이 -10% 이하면 승리, 보상 50,000원.
+- **같은 마을 다시 공격:** 보상을 받은 뒤 상대 마을(종목과 수량)이 그대로면, 다시 이겨도 `won: true`, `reward: "0"`이에요. 상대가 사거나 팔아서 마을이 바뀌면 다시 보상을 받아요.
 - **마을 전체 피해율:** `weighted_return_pct` (-0.41 = 41% 하락)
 - **건물별 피해율:** `impact_details[].impact_pct`. 건물이 부서지는 정도에 써요.
 - **원 단위 손익:** `base_value × weighted_return_pct`. 건물별 손익은 `보유금액 × impact_pct`예요.
@@ -194,36 +190,7 @@ export async function enter(nickname, pin) {
 - **`model_source`가 `"unmodeled"`인 종목:** 아직 모델에 없는 종목이라 피해가 0이에요. 지금 모델에 있는 종목은 11개뿐이에요: 삼성전자, SK하이닉스, NAVER, 카카오, 삼성SDI, 현대차, 기아, S-Oil, 대한항공, 아모레퍼시픽, POSCO홀딩스.
 - 지난 공격은 `GET /api/v1/attacks/{id}`로 다시 열어요. 방어자에게만 `holdings`가 채워져 와요.
 
-### 4-2. 위험 분석: `POST /api/v1/stress-tests/me`
-
-요청: `{"card_code": "tightening_shock"}`. 내 저장된 포트폴리오로 돌리고, 결과는 저장하지 않아요.
-
-```json
-{
-  "card_code": "tightening_shock",
-  "card_name": "긴축 쇼크",
-  "analysis_version": "draft-2026-12-03",
-  "simulations": 1000,
-  "weighted_return": { "p05": -0.45697, "median": -0.264254, "p95": -0.00452, "mean": -0.252642 },
-  "equal_weight_return": { "p05": -0.405419, "median": -0.2559, "p95": -0.080716, "mean": -0.253659 },
-  "holdings": [
-    {
-      "symbol": "005930",
-      "name": "삼성전자",
-      "weight": 0.17073171,
-      "sector": "반도체",
-      "model_source": "symbol",
-      "impact": { "p05": -0.414682, "median": -0.215328, "p95": 0.035226, "mean": -0.20588 },
-      "factor_contributions": { "rate": -0.0484, "nasdaq": -0.176448, "usdkrw": -0.016409, "oil": 0.004446, "kr": -0.006041 },
-      "top_factor": "nasdaq",
-      "reason": "삼성전자: 나스닥 하락(나스닥 민감도 0.47) 영향이 가장 컸습니다.",
-      "sector_effect": null
-    }
-  ]
-}
-```
-
-여기 `sector`("반도체")는 모델 B가 쓰는 분류라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
+`impact_details[].sector`("반도체")는 모델 B가 쓰는 분류라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
 
 ## 5. 시세, 종목, 차트
 
@@ -350,10 +317,19 @@ export async function enter(nickname, pin) {
 ```
 
 - 공격받아도 방어자의 보유 종목과 현금은 바뀌지 않아요(기획서에서 논의 중).
-- 같은 상대를 계속 공격하는 것도 지금은 막지 않아요(쿨타임 미정).
+- 같은 상대를 계속 공격할 수는 있어요. 다만 보상은 상대 마을이 바뀌었을 때만 다시 나와요(4-1).
 
-## 11. 아직 백엔드에 없는 것
+## 11. 티어: `GET /api/v1/tier/me`
+
+```json
+{ "cash": "1200000.00000000", "village_value": "0", "total_assets": "1200000.00000000", "tier": "bronze", "next_tier": "silver", "next_tier_at": "2000000" }
+```
+
+- 총자산(`total_assets`) = 현금 + 마을 가치(실시간 시세)예요.
+- `tier`: `bronze`, `silver`, `gold`, `platinum`, `diamond`, `master` 중 하나예요. 마스터면 `next_tier`, `next_tier_at`이 `null`이에요.
+- 구간은 **임시**예요: 실버 200만, 골드 500만, 플래티넘 1,000만, 다이아 3,000만, 마스터 1억. 팀이 정하면 바뀌어요.
+
+## 12. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.
-- ETF, 티어
-- 진지 모드의 편집본·비교·프리셋
+- ETF

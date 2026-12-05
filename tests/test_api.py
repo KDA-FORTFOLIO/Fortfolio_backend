@@ -73,17 +73,6 @@ async def test_attack_rejections(client):
     assert nobody.status_code == 404
 
 
-async def test_stress_test_my_portfolio(client):
-    await seed_village("defender")
-    response = await client.post(
-        "/api/v1/stress-tests/me", json={"card_code": "financial_crisis", "simulations": 2000}, headers=DEFENDER
-    )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["simulations"] == 2000
-    assert body["weighted_return"]["p05"] <= body["weighted_return"]["median"] <= body["weighted_return"]["p95"]
-
-
 @pytest.mark.parametrize("env", ["local", "development"])
 async def test_debug_identity_allowed_on_dev_servers(client, monkeypatch, env):
     monkeypatch.setattr(settings, "app_env", env)

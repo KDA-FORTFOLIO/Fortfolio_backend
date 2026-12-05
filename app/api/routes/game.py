@@ -3,8 +3,7 @@ import secrets
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -19,21 +18,30 @@ from app.schemas.game import (
     CardView,
     PortfolioHoldingView,
     PortfolioView,
-    StressTestInput,
-    StressTestView,
+    TierView,
     VillageSummaryView,
 )
 from app.services import tutorial
-from app.services.economy import add_cash, cash_reasons
+from app.services.economy import add_cash, cash_balance, cash_reasons
 from app.stress.bundle import Bundle, Card, get_bundle
-from app.stress.engine import Position, play_card, stress_test
+from app.stress.engine import Position, play_card
 
 router = APIRouter()
 
 # shortcut: provisional PvP rule until the team decides (기획서 7장): a win is village damage
-# of 10% or more on the weighted average, paid a flat 50,000. Repeat attacks are not limited.
+# of 10% or more on the weighted average, paid a flat 50,000.
 PVP_WIN_DAMAGE = Decimal("-0.10")
 PVP_REWARD = Decimal("50000")
+
+# shortcut: placeholder thresholds (total assets in won, cash included) until the team picks them.
+TIERS = [
+    ("bronze", Decimal(0)),
+    ("silver", Decimal(2_000_000)),
+    ("gold", Decimal(5_000_000)),
+    ("platinum", Decimal(10_000_000)),
+    ("diamond", Decimal(30_000_000)),
+    ("master", Decimal(100_000_000)),
+]
 
 
 def _portfolio_view(portfolio: Portfolio) -> PortfolioView:
@@ -196,6 +204,23 @@ async def get_portfolio(
     return await _with_sector_and_price(_portfolio_view(portfolio), db, request)
 
 
+@router.get("/tier/me", response_model=TierView, tags=["tier"])
+async def my_tier(request: Request, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
+    """Tier from total assets: cash plus the village at live prices."""
+    portfolio = await _saved_portfolio(db, user_id)
+    village = Decimal(0)
+    if portfolio is not None:
+        village = (await _with_sector_and_price(_portfolio_view(portfolio), db, request)).current_total_value
+    cash = await cash_balance(db, user_id)
+    total = cash + village
+    reached = [index for index, (_, floor) in enumerate(TIERS) if total >= floor][-1]
+    following = TIERS[reached + 1] if reached + 1 < len(TIERS) else (None, None)
+    return TierView(
+        cash=cash, village_value=village, total_assets=total,
+        tier=TIERS[reached][0], next_tier=following[0], next_tier_at=following[1],
+    )
+
+
 @router.get("/cards", response_model=list[CardView], tags=["cards"])
 async def list_cards(bundle: Bundle = Depends(get_bundle)):
     return [_card_view(bundle, card) for card in bundle.cards]
@@ -204,6 +229,25 @@ async def list_cards(bundle: Bundle = Depends(get_bundle)):
 @router.get("/cards/{card_code}", response_model=CardView, tags=["cards"])
 async def get_card(card_code: str, bundle: Bundle = Depends(get_bundle)):
     return _card_view(bundle, _card_or_404(bundle, card_code))
+
+
+def _composition(holdings) -> dict[str, Decimal]:
+    return {item.symbol: item.quantity for item in holdings}
+
+
+async def _already_paid(db: AsyncSession, attacker_id: str, village: Portfolio) -> bool:
+    """True when this attacker's last paid win on this village saw the same buildings (symbol and quantity).
+
+    shortcut: two wins sent at the same moment can both be paid; lock if that gets abused.
+    """
+    last_paid = await db.scalar(
+        select(Attack)
+        .where(Attack.attacker_id == attacker_id, Attack.defender_id == village.owner_id, Attack.reward > 0)
+        .order_by(Attack.attacked_at.desc())
+        .limit(1)
+        .options(selectinload(Attack.holdings))
+    )
+    return last_paid is not None and _composition(last_paid.holdings) == _composition(village.holdings)
 
 
 @router.post("/attacks", response_model=AttackView, status_code=201, tags=["attacks"])
@@ -228,6 +272,7 @@ async def create_attack(
     seed = secrets.randbits(63)
     outcome = play_card(bundle, card, _positions(portfolio.holdings, base_value), seed)
     won = _pct(outcome["weighted_return_pct"]) <= PVP_WIN_DAMAGE
+    paid = won and not await _already_paid(db, attacker_id, portfolio)
 
     attack = Attack(
         attacker_id=attacker_id,
@@ -237,7 +282,7 @@ async def create_attack(
         weighted_return_pct=_pct(outcome["weighted_return_pct"]),
         equal_weight_return_pct=_pct(outcome["equal_weight_return_pct"]),
         won=won,
-        reward=PVP_REWARD if won else Decimal("0"),
+        reward=PVP_REWARD if paid else Decimal("0"),
         holdings=[
             AttackHoldingSnapshot(
                 symbol=holding.symbol,
@@ -266,7 +311,7 @@ async def create_attack(
     )
     db.add(attack)
     await db.flush()
-    if won:
+    if paid:
         add_cash(db, attacker_id, PVP_REWARD, "attack_reward", str(attack.id))
     await db.commit()
 
@@ -347,29 +392,3 @@ async def get_attack(
     if user_id not in {attack.attacker_id, attack.defender_id}:
         raise HTTPException(status_code=403, detail="Not allowed to view this attack")
     return _attack_view(attack, include_holdings=user_id == attack.defender_id)
-
-
-@router.post("/stress-tests/me", response_model=StressTestView, tags=["stress-tests"])
-async def stress_test_my_portfolio(
-    payload: StressTestInput,
-    user_id: str = Depends(current_user_id),
-    db: AsyncSession = Depends(get_db),
-    bundle: Bundle = Depends(get_bundle),
-):
-    """Serious mode: run one card many times against your own saved portfolio. Nothing is stored."""
-    card = _card_or_404(bundle, payload.card_code)
-    portfolio = await _saved_portfolio(db, user_id)
-    if portfolio is None or not portfolio.holdings:
-        raise HTTPException(status_code=404, detail="Saved portfolio not found")
-    total = sum((holding.market_value for holding in portfolio.holdings), Decimal("0"))
-    if total <= 0:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Portfolio value must be positive")
-    simulations = payload.simulations or bundle.params.serious_simulations
-    positions = _positions(portfolio.holdings, total)
-    result = await run_in_threadpool(stress_test, bundle, card, positions, simulations)
-    return StressTestView(
-        card_code=card.code,
-        card_name=card.name,
-        analysis_version=bundle.analysis_version,
-        **result,
-    )
