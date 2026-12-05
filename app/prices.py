@@ -16,7 +16,7 @@ import httpx
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
-from app.integrations.kiwoom.client import Candle, KiwoomClient, KiwoomError, Quote
+from app.integrations.kiwoom.client import Candle, KiwoomClient, KiwoomError, KiwoomTokenError, Quote
 from app.integrations.kiwoom.realtime import RealtimeFeed
 
 log = logging.getLogger(__name__)
@@ -51,15 +51,32 @@ class PriceService:
         if self.feed is not None:
             await self.feed.subscribe(symbols)
         async with self._fetch_lock:  # concurrent requests for the same symbol share one fetch
-            for symbol in symbols:
-                if self._fresh(self._cache.get(symbol)):
-                    continue
-                try:
-                    self._store(await self._client.quote(symbol))
-                except (KiwoomError, httpx.HTTPError) as error:
-                    log.warning("price for %s failed: %s", symbol, error)
+            await self._fetch([s for s in symbols if not self._fresh(self._cache.get(s))])
         found = {s: self._cache[s] for s in symbols if s in self._cache}
         return found, [s for s in symbols if s not in found]
+
+    async def _fetch(self, symbols: list[str]) -> None:
+        """One ka10095 call for all; ka10001 one by one only for what it left out. Gives up when Kiwoom is unreachable."""
+        if not symbols:
+            return
+        try:
+            for quote in await self._client.quotes(symbols):
+                self._store(quote)
+        except (KiwoomTokenError, httpx.HTTPError) as error:
+            log.warning("prices unavailable: %s", error)
+            return
+        except KiwoomError as error:
+            log.warning("batch price call failed, asking one by one: %s", error)
+        for symbol in symbols:
+            if self._fresh(self._cache.get(symbol)):
+                continue
+            try:
+                self._store(await self._client.quote(symbol))
+            except (KiwoomTokenError, httpx.HTTPError) as error:
+                log.warning("prices unavailable: %s", error)
+                return
+            except KiwoomError as error:
+                log.warning("price for %s failed: %s", symbol, error)
 
     @property
     def client(self) -> KiwoomClient:

@@ -1,4 +1,4 @@
-"""Kiwoom REST client: access token, current price (ka10001), market list (ka10099)
+"""Kiwoom REST client: access token, current price (ka10001, or many at once with ka10095), market list (ka10099)
 and minute/day charts (ka10080/ka10081).
 
 Kiwoom answers business errors with HTTP 200; success or failure is only in
@@ -40,6 +40,13 @@ class KiwoomError(RuntimeError):
         super().__init__(f"Kiwoom error {code}: {message}")
         self.code = str(code)
         self.message = message
+
+
+class KiwoomTokenError(KiwoomError):
+    """No access token: Kiwoom is down or refusing us, so every other call would fail too."""
+
+    def __init__(self, cause: Exception):
+        super().__init__("token", str(cause))
 
 
 @dataclass(frozen=True)
@@ -110,7 +117,10 @@ class KiwoomClient:
     async def token(self, *, refresh: bool = False) -> str:
         async with self._token_lock:
             if refresh or self._token is None or time.monotonic() >= self._token_expires_at:
-                await self._issue_token()
+                try:
+                    await self._issue_token()
+                except (KiwoomError, httpx.HTTPError) as error:
+                    raise KiwoomTokenError(error) from error
             assert self._token is not None
             return self._token
 
@@ -174,15 +184,28 @@ class KiwoomClient:
 
     async def quote(self, symbol: str) -> Quote:
         """Current price from 주식기본정보요청 (ka10001). Outside market hours it is the last trade."""
-        data = await self.post(STOCK_INFO_PATH, "ka10001", {"stk_cd": symbol})
-        price = to_price(data.get("cur_prc"))
-        if not price:
+        quote = self._quote(symbol, await self.post(STOCK_INFO_PATH, "ka10001", {"stk_cd": symbol}))
+        if quote is None:
             raise KiwoomError("no_price", f"no current price for {symbol}")
+        return quote
+
+    async def quotes(self, symbols: list[str]) -> list[Quote]:
+        """Current prices of many symbols in one call (관심종목정보요청 ka10095); a symbol Kiwoom skips is left out."""
+        data = await self.post(STOCK_INFO_PATH, "ka10095", {"stk_cd": "|".join(symbols)})
+        wanted = set(symbols)
+        rows = ((str(row.get("stk_cd") or "").split("_")[0], row) for row in data.get("atn_stk_infr") or [])
+        return [q for symbol, row in rows if symbol in wanted and (q := self._quote(symbol, row))]
+
+    @staticmethod
+    def _quote(symbol: str, row: dict) -> Quote | None:
+        price = to_price(row.get("cur_prc"))
+        if not price:
+            return None
         return Quote(
             symbol=symbol,
             price=price,
-            change=to_decimal(data.get("pred_pre")),
-            change_rate=to_decimal(data.get("flu_rt")),
+            change=to_decimal(row.get("pred_pre")),
+            change_rate=to_decimal(row.get("flu_rt")),
             as_of=datetime.now(timezone.utc),
             source="rest",
         )

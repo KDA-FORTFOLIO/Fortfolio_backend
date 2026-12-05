@@ -18,7 +18,7 @@ HEADERS = {"X-Debug-User-ID": "player"}
 
 
 def kiwoom_transport(handler_log: list, *, info=None, token_codes=None):
-    """Fake Kiwoom REST: /oauth2/token and ka10001."""
+    """Fake Kiwoom REST: /oauth2/token, ka10001 and ka10095 (codes joined by |, unknown ones left out)."""
     token_codes = list(token_codes or [])
     issued = {"n": 0}
 
@@ -31,6 +31,9 @@ def kiwoom_transport(handler_log: list, *, info=None, token_codes=None):
         if token_codes:
             code = token_codes.pop(0)
             return httpx.Response(200, json={"return_code": code, "return_msg": "인증 실패[8005:Token이 유효하지 않습니다]"})
+        if request.headers.get("api-id") == "ka10095":
+            rows = [{"stk_cd": c, **(info or {})[c]} for c in body["stk_cd"].split("|") if c in (info or {})]
+            return httpx.Response(200, json={"return_code": 0, "atn_stk_infr": rows})
         data = (info or {}).get(body["stk_cd"])
         if data is None:
             return httpx.Response(200, json={"return_code": 2, "return_msg": "no such stock"})
@@ -166,7 +169,8 @@ async def test_price_service_caches_and_reports_missing():
     found, missing = await service.quotes(["005930", "999999", "005930"])
     await service.quotes(["005930"])
     assert set(found) == {"005930"} and missing == ["999999"]
-    assert sum(1 for c in calls if c[1] == "ka10001" and c[2]["stk_cd"] == "005930") == 1
+    # One batch call; only the symbol it left out is asked on its own.
+    assert [(c[1], c[2]["stk_cd"]) for c in calls if c[1]] == [("ka10095", "005930|999999"), ("ka10001", "999999")]
 
     # An old price is refetched; if Kiwoom then fails, the old price is still served.
     stale = Quote("005930", Decimal("1"), None, None, datetime.now(timezone.utc) - timedelta(minutes=5), "rest")
@@ -193,3 +197,49 @@ async def test_prices_endpoint(client):
     finally:
         await app.state.prices.aclose()
         app.state.prices = None
+
+
+async def test_batch_quotes_read_many_symbols_in_one_call():
+    calls = []
+    info = {"005930": SAMSUNG, "000660": {"cur_prc": "+200,000", "pred_pre": "+1000", "flu_rt": "+0.50"}}
+    kiwoom = KiwoomClient("mock", "k", "s", transport=kiwoom_transport(calls, info=info), min_interval=0)
+    quotes = await kiwoom.quotes(["005930", "000660"])
+    await kiwoom.aclose()
+    assert [(q.symbol, q.price, q.change_rate) for q in quotes] == [
+        ("005930", Decimal("71900"), Decimal("-0.83")), ("000660", Decimal("200000"), Decimal("0.50"))
+    ]
+    assert [c[1] for c in calls if c[1]] == ["ka10095"]
+
+
+async def test_failed_batch_falls_back_to_one_by_one():
+    calls = []
+
+    def handler(request):
+        api_id = request.headers.get("api-id")
+        calls.append(api_id)
+        if request.url.path == "/oauth2/token":
+            return httpx.Response(200, json={"return_code": 0, "token": "T"})
+        if api_id == "ka10095":
+            return httpx.Response(200, json={"return_code": 1, "return_msg": "not allowed"})
+        return httpx.Response(200, json={"return_code": 0, **SAMSUNG})
+
+    service = PriceService(KiwoomClient("mock", "k", "s", transport=httpx.MockTransport(handler), min_interval=0))
+    found, missing = await service.quotes(["005930", "000660"])
+    await service.aclose()
+    assert set(found) == {"005930", "000660"} and missing == []
+    assert calls[1:] == ["ka10095", "ka10001", "ka10001"]
+
+
+async def test_no_token_gives_up_at_once():
+    """When Kiwoom redirects the token request (maintenance), the service stops instead of trying every symbol."""
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(302, headers={"location": "http://api.kiwoom.com/start.html"})
+
+    service = PriceService(KiwoomClient("mock", "k", "s", transport=httpx.MockTransport(handler), min_interval=0))
+    found, missing = await service.quotes(["005930", "000660", "035420"])
+    await service.aclose()
+    assert found == {} and missing == ["005930", "000660", "035420"]
+    assert calls == ["/oauth2/token"]
