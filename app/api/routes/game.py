@@ -3,13 +3,14 @@ import secrets
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import current_user_id
-from app.db.models import Attack, AttackCardResult, AttackHoldingSnapshot, Portfolio, PortfolioHolding, Stock
+from app.db.models import Attack, AttackCardResult, AttackHoldingSnapshot, CardHand, Portfolio, PortfolioHolding, Stock
 from app.db.session import get_db
 from app.schemas.game import (
     AttackInput,
@@ -32,6 +33,9 @@ router = APIRouter()
 # of 10% or more on the weighted average, paid a flat 50,000.
 PVP_WIN_DAMAGE = Decimal("-0.10")
 PVP_REWARD = Decimal("50000")
+# shortcut: uniform draw from the published cards (the pool already has more weak than strong);
+# balance by strength once the team fixes the tier cut-offs.
+HAND_SIZE = 6
 
 # shortcut: placeholder thresholds (total assets in won, cash included) until the team picks them.
 TIERS = [
@@ -226,6 +230,28 @@ async def list_cards(bundle: Bundle = Depends(get_bundle)):
     return [_card_view(bundle, card) for card in bundle.cards]
 
 
+@router.get("/hand/me", response_model=list[CardView], tags=["cards"])
+async def my_hand(
+    user_id: str = Depends(current_user_id),
+    db: AsyncSession = Depends(get_db),
+    bundle: Bundle = Depends(get_bundle),
+):
+    """The cards I may play in my next attack. Kept until an attack uses one, so asking again shows the same cards."""
+    hand = await db.get(CardHand, user_id)
+    if hand is None or any(bundle.card(code) is None for code in hand.card_codes):  # none yet, or the bundle changed
+        codes = secrets.SystemRandom().sample([card.code for card in bundle.cards], min(HAND_SIZE, len(bundle.cards)))
+        if hand is None:
+            db.add(CardHand(owner_id=user_id, card_codes=codes))
+        else:
+            hand.card_codes = codes
+        try:
+            await db.commit()
+        except IntegrityError:  # two first requests at once: the other one dealt, show that hand
+            await db.rollback()
+        hand = await db.get(CardHand, user_id, populate_existing=True)
+    return [_card_view(bundle, bundle.card(code)) for code in hand.card_codes]
+
+
 @router.get("/cards/{card_code}", response_model=CardView, tags=["cards"])
 async def get_card(card_code: str, bundle: Bundle = Depends(get_bundle)):
     return _card_view(bundle, _card_or_404(bundle, card_code))
@@ -261,6 +287,10 @@ async def create_attack(
     if payload.defender_id == attacker_id:
         raise HTTPException(status_code=422, detail="You cannot attack your own village")
     card = _card_or_404(bundle, payload.card_code)
+    # Locked so two attacks sent at once cannot both use the same hand.
+    hand = await db.scalar(select(CardHand).where(CardHand.owner_id == attacker_id).with_for_update())
+    if hand is None or card.code not in hand.card_codes:
+        raise HTTPException(status_code=409, detail="Card is not in your hand; get it from GET /hand/me")
 
     portfolio = await _saved_portfolio(db, payload.defender_id)
     if portfolio is None or not portfolio.holdings:
@@ -310,6 +340,7 @@ async def create_attack(
         ],
     )
     db.add(attack)
+    await db.delete(hand)  # one attack per hand; GET /hand/me deals the next one
     await db.flush()
     if paid:
         add_cash(db, attacker_id, PVP_REWARD, "attack_reward", str(attack.id))
@@ -349,16 +380,29 @@ async def received_attacks(user_id: str = Depends(current_user_id), db: AsyncSes
 
 
 @router.get("/villages", response_model=list[VillageSummaryView], tags=["villages"])
-async def list_villages(user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
-    """Up to 20 other villages with at least one building, in random order, to pick an opponent."""
-    rows = await db.execute(
+async def list_villages(
+    q: str | None = Query(default=None, min_length=1, max_length=16),
+    user_id: str = Depends(current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    """Up to 20 other villages with at least one building, to pick an opponent.
+
+    Without q: random order. With q: nicknames containing q, exact and shorter matches first.
+    """
+    query = (
         select(Portfolio.owner_id, func.count(PortfolioHolding.id))
         .join(PortfolioHolding)
         .where(Portfolio.owner_id != user_id)
         .group_by(Portfolio.owner_id)
-        .order_by(func.random())
         .limit(20)
     )
+    if q:
+        query = query.where(Portfolio.owner_id.icontains(q, autoescape=True)).order_by(
+            func.length(Portfolio.owner_id), Portfolio.owner_id
+        )
+    else:
+        query = query.order_by(func.random())
+    rows = await db.execute(query)
     return [VillageSummaryView(owner_id=owner_id, buildings=count) for owner_id, count in rows]
 
 

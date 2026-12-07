@@ -10,7 +10,7 @@ from app.db.session import get_db
 from app.integrations.kiwoom.client import KiwoomClient
 from app.main import app
 from app.prices import PriceService
-from tests.test_api import seed_village
+from tests.test_api import give_hand, seed_village
 from tests.test_prices import SAMSUNG, kiwoom_transport
 
 pytestmark = pytest.mark.anyio
@@ -147,10 +147,12 @@ async def test_pvp_find_view_attack_and_record(client, monkeypatch):
     assert (await client.get("/api/v1/villages/empty", headers=ME)).status_code == 404
 
     monkeypatch.setattr(game_routes, "PVP_WIN_DAMAGE", Decimal("1"))  # every attack wins
+    await give_hand("me", "pandemic")
     won = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
     assert won["won"] is True and Decimal(won["reward"]) == game_routes.PVP_REWARD
     assert await cash(client) == game_routes.PVP_REWARD
 
+    await give_hand("me", "pandemic")
     again = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
     assert again["won"] is True and Decimal(again["reward"]) == 0  # same village: no second reward
     assert await cash(client) == game_routes.PVP_REWARD
@@ -161,11 +163,13 @@ async def test_pvp_find_view_attack_and_record(client, monkeypatch):
     village.holdings[0].quantity += 1  # the rival bought one more share
     await db.commit()
     await sessions.aclose()
+    await give_hand("me", "pandemic")
     changed = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
     assert Decimal(changed["reward"]) == game_routes.PVP_REWARD
     assert await cash(client) == 2 * game_routes.PVP_REWARD
 
     monkeypatch.setattr(game_routes, "PVP_WIN_DAMAGE", Decimal("-1"))  # no attack can win
+    await give_hand("me", "won_crash")
     lost = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "won_crash"}, headers=ME)).json()
     assert lost["won"] is False and Decimal(lost["reward"]) == 0
     assert await cash(client) == 2 * game_routes.PVP_REWARD
@@ -173,6 +177,19 @@ async def test_pvp_find_view_attack_and_record(client, monkeypatch):
     received = (await client.get("/api/v1/attacks/received", headers=RIVAL)).json()
     assert [(a["card_code"], a["won"]) for a in received] == [("won_crash", False), ("pandemic", True), ("pandemic", True), ("pandemic", True)]
     assert (await client.get("/api/v1/attacks/received", headers=ME)).json() == []
+
+
+async def test_village_search_by_nickname(client):
+    for name in ["개미왕", "개미", "왕개미왕", "50%_bot", "고래"]:
+        await seed_village(name, [("003490", "대한항공", 1, 25000)])
+    await seed_village("me", [("003490", "대한항공", 1, 25000)])
+
+    found = (await client.get("/api/v1/villages", params={"q": "개미"}, headers=ME)).json()
+    assert [v["owner_id"] for v in found] == ["개미", "개미왕", "왕개미왕"]  # exact and shorter first
+    assert [v["owner_id"] for v in (await client.get("/api/v1/villages", params={"q": "%_"}, headers=ME)).json()] == ["50%_bot"]
+    assert (await client.get("/api/v1/villages", params={"q": "me"}, headers=ME)).json() == []  # never myself
+    assert len((await client.get("/api/v1/villages", headers=ME)).json()) == 5
+    assert (await client.get("/api/v1/villages", params={"q": ""}, headers=ME)).status_code == 422
 
 
 async def test_tier_counts_cash_and_village(client, monkeypatch):

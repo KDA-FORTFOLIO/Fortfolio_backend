@@ -4,6 +4,7 @@ from app.db.models.game import (
     Attack,
     AttackCardResult,
     AttackHoldingSnapshot,
+    CardHand,
     Portfolio,
     PortfolioHolding,
 )
@@ -15,6 +16,7 @@ __all__ = [
     "Attack",
     "AttackCardResult",
     "AttackHoldingSnapshot",
+    "CardHand",
     "CashEntry",
     "KricsSector",
     "Order",

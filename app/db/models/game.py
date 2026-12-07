@@ -105,3 +105,16 @@ class AttackCardResult(Base):
     # Per-building impact, model source, factor contributions and reason text.
     impact_details: Mapped[list[dict]] = mapped_column(JSON)
     attack: Mapped[Attack] = relationship(back_populates="card_results")
+
+
+class CardHand(Base):
+    """The cards an attacker may play next, dealt by the server so the app cannot pick any card.
+
+    Kept until an attack uses it, so asking again does not redeal.
+    """
+
+    __tablename__ = "card_hands"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    card_codes: Mapped[list[str]] = mapped_column(JSON)
+    dealt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

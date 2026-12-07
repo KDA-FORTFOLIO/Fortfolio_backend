@@ -144,6 +144,9 @@ export async function enter(nickname, pin) {
 
 요청: `{"defender_id": "상대 사용자 ID", "card_code": "tightening_shock"}`
 
+- `card_code`는 내 패(`GET /api/v1/hand/me`, 6장)에 있는 카드여야 해요. 아니면 `409`예요.
+- 공격하면 패를 다 써요. 다음 공격 전에 `GET /hand/me`를 다시 부르면 새 6장을 줘요.
+
 ```json
 {
   "id": "32c3f70b-6ddd-4b13-849a-5eb1b44c02d4",
@@ -307,10 +310,14 @@ export async function enter(nickname, pin) {
 
 ## 10. PvP
 
-1. **상대 찾기:** `GET /api/v1/villages` → 건물이 있는 다른 마을 최대 20개(무작위): `[{ "owner_id": "개미왕", "buildings": 3 }]`
-2. **상대 마을 보기:** `GET /api/v1/villages/{owner_id}` → `GET /portfolio/me`와 같은 모양이에요. 종목·섹터·실시간 가치를 보여줘요.
-3. **공격:** `POST /api/v1/attacks` (4-1). `won`, `reward`가 와요.
-4. **받은 공격 기록:** `GET /api/v1/attacks/received` → 최신순 50건. 하나를 열 때는 `GET /api/v1/attacks/{id}`.
+화면 흐름: "공격 상대 찾기" → 목록 또는 닉네임 검색 → 상대 마을 → 카드 6장 중 하나 골라 공격.
+
+1. **상대 목록:** `GET /api/v1/villages` → 건물이 있는 다른 마을 최대 20개(무작위): `[{ "owner_id": "개미왕", "buildings": 3 }]`. 새로고침하면 다른 20명이 나와요.
+2. **닉네임 검색:** `GET /api/v1/villages?q=개미` → 닉네임에 `q`가 들어간 마을 최대 20개예요. 정확히 같은 닉네임, 짧은 닉네임이 먼저 와요. 모양은 1번과 같아요. `q`는 1~16자이고, 빈 문자열은 `422`라서 검색어가 비면 1번을 부르세요. 건물이 없는 플레이어와 나 자신은 나오지 않아요.
+3. **상대 마을 보기:** `GET /api/v1/villages/{owner_id}` → `GET /portfolio/me`와 같은 모양이에요. 종목·섹터·실시간 가치를 보여줘요.
+4. **카드 패:** `GET /api/v1/hand/me` → 서버가 무작위로 나눠 준 카드 6장이에요. 모양은 `GET /cards`의 카드와 같아요. 공격하기 전까지는 다시 불러도 같은 6장이에요(다시 뽑기 없음).
+5. **공격:** `POST /api/v1/attacks` (4-1). 패에 있는 카드만 낼 수 있어요. `won`, `reward`가 와요.
+6. **받은 공격 기록:** `GET /api/v1/attacks/received` → 최신순 50건. 하나를 열 때는 `GET /api/v1/attacks/{id}`.
 
 ```json
 [{ "id": "…", "attacker_id": "개미왕", "defender_id": "나", "attacked_at": "…", "card_code": "financial_crisis", "card_name": "금융위기", "weighted_return_pct": "-0.18851023", "won": true }]

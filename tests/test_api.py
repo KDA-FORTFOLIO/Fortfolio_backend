@@ -3,9 +3,10 @@ from decimal import Decimal
 import pytest
 
 from app.core.config import settings
-from app.db.models import Portfolio, PortfolioHolding
+from app.db.models import CardHand, Portfolio, PortfolioHolding
 from app.db.session import get_db
 from app.main import app
+from app.stress.bundle import get_bundle
 
 pytestmark = pytest.mark.anyio
 
@@ -27,6 +28,15 @@ async def seed_village(owner_id: str, holdings=HOLDINGS) -> None:
     await sessions.aclose()
 
 
+async def give_hand(owner_id: str, *codes: str) -> None:
+    """Set a player's hand straight in the DB; in the game GET /hand/me deals it at random."""
+    sessions = app.dependency_overrides[get_db]()
+    db = await anext(sessions)
+    await db.merge(CardHand(owner_id=owner_id, card_codes=list(codes)))
+    await db.commit()
+    await sessions.aclose()
+
+
 async def test_cards_come_from_bundle(client):
     response = await client.get("/api/v1/cards")
     assert response.status_code == 200
@@ -42,6 +52,7 @@ async def test_cards_come_from_bundle(client):
 
 async def test_attack_flow(client):
     await seed_village("defender")
+    await give_hand("attacker", "pandemic")
 
     response = await client.post(
         "/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=ATTACKER
@@ -65,12 +76,33 @@ async def test_attack_flow(client):
 
 async def test_attack_rejections(client):
     await seed_village("defender")
+    await give_hand("attacker", "pandemic")
     own = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=DEFENDER)
     assert own.status_code == 422
     unknown = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "nope"}, headers=ATTACKER)
     assert unknown.status_code == 404
     nobody = await client.post("/api/v1/attacks", json={"defender_id": "ghost", "card_code": "pandemic"}, headers=ATTACKER)
     assert nobody.status_code == 404
+    not_dealt = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "won_crash"}, headers=ATTACKER)
+    assert not_dealt.status_code == 409
+
+
+async def test_hand_is_dealt_once_and_used_by_one_attack(client):
+    await seed_village("defender")
+    first = [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ATTACKER)).json()]
+    assert len(first) == len(set(first)) == min(6, len(get_bundle().cards))
+    assert all(get_bundle().card(code) for code in first)
+    assert [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ATTACKER)).json()] == first
+
+    played = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": first[0]}, headers=ATTACKER)
+    assert played.status_code == 201, played.text
+    again = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": first[1]}, headers=ATTACKER)
+    assert again.status_code == 409  # the hand was used up; ask for a new one
+    assert len((await client.get("/api/v1/hand/me", headers=ATTACKER)).json()) == len(first)
+
+    await give_hand("attacker", "pandemic", "card_removed_from_bundle")
+    redealt = [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ATTACKER)).json()]
+    assert len(redealt) == len(first) and "card_removed_from_bundle" not in redealt
 
 
 @pytest.mark.parametrize("env", ["local", "development"])
