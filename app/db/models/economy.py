@@ -18,7 +18,8 @@ class CashEntry(Base):
     owner_id: Mapped[str] = mapped_column(String(128), index=True)
     # Signed: + money in, - money out.
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 8))
-    # tutorial_grant, tutorial_buy, tutorial_reward, tutorial_sell, buy, sell, attack_reward, quest_reward
+    # tutorial_grant, tutorial_buy, tutorial_reward, tutorial_sell, buy, sell, attack_reward, quest_reward,
+    # seed_grant (dummy players, app/seed_dummies.py)
     reason: Mapped[str] = mapped_column(String(32), index=True)
     # What caused it: an order id, attack id, quest code or card code.
     ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
