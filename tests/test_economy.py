@@ -169,13 +169,13 @@ async def test_pvp_find_view_attack_and_record(client, monkeypatch):
     assert await cash(client) == 2 * game_routes.PVP_REWARD
 
     monkeypatch.setattr(game_routes, "PVP_WIN_DAMAGE", Decimal("-1"))  # no attack can win
-    await give_hand("me", "won_crash")
-    lost = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "won_crash"}, headers=ME)).json()
+    await give_hand("me", "brexit_vote")
+    lost = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "brexit_vote"}, headers=ME)).json()
     assert lost["won"] is False and Decimal(lost["reward"]) == 0
     assert await cash(client) == 2 * game_routes.PVP_REWARD
 
     received = (await client.get("/api/v1/attacks/received", headers=RIVAL)).json()
-    assert [(a["card_code"], a["won"]) for a in received] == [("won_crash", False), ("pandemic", True), ("pandemic", True), ("pandemic", True)]
+    assert [(a["card_code"], a["won"]) for a in received] == [("brexit_vote", False), ("pandemic", True), ("pandemic", True), ("pandemic", True)]
     assert (await client.get("/api/v1/attacks/received", headers=ME)).json() == []
 
 

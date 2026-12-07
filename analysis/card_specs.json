@@ -1,0 +1,1711 @@
+{
+  "_readme": "카드 정의. 문구와 기간만 사람이 정하고, 숫자는 build_stress_bundle.py가 데이터로 채운다. {rate} {nasdaq} {usdkrw} {oil} {kr} {vix} {kospi} {driver}는 계산된 변화로 바뀐다. 업종 주장은 commentary에 쓰지 않는다: 가장 크게/덜 다치는 업종 문장은 스크립트가 붙인다. 사건 기간은 팀 확정 전 초안.",
+  "events": [
+    {
+      "code": "tightening_shock",
+      "name": "긴축 쇼크",
+      "kind": "event",
+      "event_type": "chronic",
+      "rarity_factor": "rate",
+      "summary": "물가 → 연준 급격한 인상 → 성장주 할인율↑",
+      "event": "물가가 잡히지 않자 연준이 금리를 빠르게 올림",
+      "commentary": "금리가 빠르게 오르면서 먼 미래에 돈을 벌 것으로 기대되던 성장주의 가치가 크게 깎였습니다. 같은 금리 상승이라도 경기가 좋아서 오를 때와 달리, 물가를 잡으려고 급히 올릴 때 주식에 악재가 됩니다.",
+      "baseline": {
+        "label": "2022년 긴축기",
+        "start": "2021-12-30",
+        "end": "2022-09-28"
+      },
+      "causal_chain": [
+        {
+          "cause": "할인율 상승 → 먼 미래 이익의 현재 가치 하락",
+          "effect": "금리 {rate}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "미국으로 돈이 몰림 → 달러 강세",
+          "effect": "원/달러 {usdkrw}"
+        },
+        {
+          "cause": "(참고) 물가 국면이라 원자재는 높게 유지",
+          "effect": "유가 {oil}, 한국고유 {kr}"
+        }
+      ]
+    },
+    {
+      "code": "financial_crisis",
+      "name": "금융위기",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "금융사 부도 → 신용 경색 → 침체",
+      "event": "대형 금융사가 파산하며 금융 시스템이 마비됨",
+      "commentary": "대형 금융사가 무너지며 돈줄이 막혔습니다. 외국인이 한국 시장에서 대거 빠져나가 원화가 급락했고, 마을 전체가 크게 흔들렸습니다.",
+      "baseline": {
+        "label": "2008년 9~10월 리먼 사태",
+        "start": "2008-09-12",
+        "end": "2008-10-24"
+      },
+      "causal_chain": [
+        {
+          "cause": "신용 경색 → 경기 침체 공포",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "외국인이 신흥국에서 돈을 회수",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}"
+        },
+        {
+          "cause": "수요 붕괴 예상",
+          "effect": "유가 {oil}"
+        },
+        {
+          "cause": "안전자산 쏠림과 경기 우려가 맞섬",
+          "effect": "금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "pandemic",
+      "name": "팬데믹",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "봉쇄 → 수요·공급 붕괴 → 공포",
+      "event": "전염병 확산으로 각국이 국경과 도시를 봉쇄",
+      "commentary": "전염병으로 도시와 국경이 닫히자 공포가 시장을 덮쳤습니다. 유가가 반 토막 나고 외국인이 빠져나가며 마을 전체가 무너졌습니다.",
+      "baseline": {
+        "label": "2020년 2~3월 코로나",
+        "start": "2020-02-19",
+        "end": "2020-03-19"
+      },
+      "causal_chain": [
+        {
+          "cause": "이동·생산 중단 → 수요 급감",
+          "effect": "유가 {oil} (사우디-러시아 증산 경쟁도 겹침)"
+        },
+        {
+          "cause": "공포 확산 → 위험자산 투매",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "외국인 이탈",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}"
+        },
+        {
+          "cause": "경기 부양 기대 → 금리 하락",
+          "effect": "금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "war_outbreak",
+      "name": "전쟁 발발",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "oil",
+      "summary": "분쟁 → 에너지 공급 차질 → 위험 회피",
+      "event": "산유국이 얽힌 지역에서 전쟁 발발",
+      "commentary": "전쟁으로 원유 공급이 막힐 거라는 공포에 유가가 치솟고, 외국인이 빠져나가며 원화가 약해졌습니다. 한국 시장 전체의 움직임은 작았습니다.",
+      "baseline": {
+        "label": "2022년 2~3월 러시아-우크라이나",
+        "start": "2022-02-23",
+        "end": "2022-03-08"
+      },
+      "causal_chain": [
+        {
+          "cause": "원유·가스 공급 차질",
+          "effect": "유가 {oil}"
+        },
+        {
+          "cause": "위험 회피 → 외국인 자금 이탈",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}, VIX {vix}"
+        },
+        {
+          "cause": "위험자산 매도",
+          "effect": "나스닥 {nasdaq}"
+        },
+        {
+          "cause": "안전자산 쏠림",
+          "effect": "금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "supply_oil_shock",
+      "name": "공급발 유가 쇼크",
+      "kind": "event",
+      "event_type": "chronic",
+      "rarity_factor": "oil",
+      "summary": "감산 → 비용 인플레 → 스태그플레이션",
+      "event": "산유국 감산과 공급 부족으로 유가가 사상 최고치로 치솟음",
+      "commentary": "산유국이 공급을 줄이면서 유가가 반년 만에 크게 뛰었습니다. 경기가 좋아서 오르는 유가와 달리, 공급이 막혀 오르는 유가는 마을 전체에 부담이 됩니다.",
+      "baseline": {
+        "label": "2008년 상반기",
+        "start": "2007-12-28",
+        "end": "2008-07-04"
+      },
+      "causal_chain": [
+        {
+          "cause": "원가 상승 → 비용 인플레이션",
+          "effect": "유가 {oil}"
+        },
+        {
+          "cause": "기업 이익 감소 → 경기 둔화 우려",
+          "effect": "나스닥 {nasdaq}, 한국고유 {kr}"
+        },
+        {
+          "cause": "원유 수입국 부담 → 원화 약세",
+          "effect": "원/달러 {usdkrw}"
+        },
+        {
+          "cause": "물가 상승과 경기 둔화가 맞섬",
+          "effect": "금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "won_crash",
+      "name": "원화 급락",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "usdkrw",
+      "summary": "국내 불안 → 외국인 이탈",
+      "event": "국내 정치 불안으로 한국 시장에 대한 신뢰가 흔들림",
+      "commentary": "국내 정치 불안으로 외국인이 빠져나가며 원화가 약해졌습니다. 해외 시장은 잠잠해서 마을 전체의 피해는 크지 않았습니다.",
+      "baseline": {
+        "label": "2024년 12월 계엄 사태",
+        "start": "2024-12-03",
+        "end": "2025-01-02"
+      },
+      "causal_chain": [
+        {
+          "cause": "외국인 자금 이탈",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}, VIX {vix}"
+        },
+        {
+          "cause": "(같은 기간) 미국 금리 상승",
+          "effect": "금리 {rate}"
+        },
+        {
+          "cause": "해외 시장은 큰 변화 없음",
+          "effect": "나스닥 {nasdaq}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "us_downgrade",
+      "name": "미국 신용등급 강등",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "부채 한도 갈등 → 미국 신용등급 강등 → 위험 회피",
+      "event": "미국 국채 신용등급이 사상 처음 강등됨",
+      "commentary": "세계에서 가장 안전하다던 미국 국채의 등급이 내려가자 오히려 위험자산 투매가 일어났습니다. 역설적으로 돈은 다시 미국 국채로 몰려 금리가 떨어졌습니다.",
+      "baseline": {
+        "label": "2011년 8월 미국 신용등급 강등",
+        "start": "2011-08-01",
+        "end": "2011-08-19"
+      },
+      "causal_chain": [
+        {
+          "cause": "신뢰 충격 → 위험자산 투매",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "외국인이 한국 주식을 팔고 나감",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "그래도 안전자산은 미국 국채",
+          "effect": "금리 {rate}"
+        },
+        {
+          "cause": "경기 둔화 우려",
+          "effect": "유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "taper_tantrum",
+      "name": "테이퍼 탠트럼",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "rate",
+      "summary": "돈 풀기 축소 예고 → 금리 급등 → 신흥국 자금 이탈",
+      "event": "연준 의장이 채권 매입을 줄이겠다고 예고함",
+      "commentary": "연준이 풀던 돈을 줄이겠다는 한마디에 미국 금리가 뛰고, 신흥국에 들어와 있던 돈이 빠져나갔습니다. 실제로 줄이기도 전에 예고만으로 시장이 흔들렸습니다.",
+      "baseline": {
+        "label": "2013년 5~6월 테이퍼 탠트럼",
+        "start": "2013-05-21",
+        "end": "2013-06-24"
+      },
+      "causal_chain": [
+        {
+          "cause": "돈 풀기 축소 예고",
+          "effect": "금리 {rate}"
+        },
+        {
+          "cause": "신흥국에서 자금 이탈",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}"
+        },
+        {
+          "cause": "위험자산 매도",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        }
+      ]
+    },
+    {
+      "code": "yuan_devaluation",
+      "name": "위안화 절하",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "중국 경기 불안 → 위안화 기습 절하 → 세계 증시 동요",
+      "event": "중국이 위안화 가치를 사흘 연속 기습적으로 낮춤",
+      "commentary": "중국이 갑자기 위안화 가치를 낮추자 중국 경기가 생각보다 나쁘다는 공포가 퍼졌습니다. 중국 수요에 기대는 원자재와 신흥국 증시가 함께 흔들렸습니다.",
+      "baseline": {
+        "label": "2015년 8월 위안화 절하",
+        "start": "2015-08-10",
+        "end": "2015-08-24"
+      },
+      "causal_chain": [
+        {
+          "cause": "중국 경기 둔화 공포",
+          "effect": "유가 {oil}"
+        },
+        {
+          "cause": "세계 증시 동반 하락",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "신흥국 통화 약세",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}"
+        }
+      ]
+    },
+    {
+      "code": "brexit_vote",
+      "name": "브렉시트 투표",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "예상 밖 투표 결과 → 하루 이틀 공포",
+      "event": "영국이 국민투표로 유럽연합 탈퇴를 결정함",
+      "commentary": "예상과 다른 투표 결과에 세계 증시가 하루 이틀 크게 흔들렸지만 한국 시장의 하락은 짧고 작았습니다. 놀라운 뉴스와 실제 경제 충격은 다를 수 있습니다.",
+      "baseline": {
+        "label": "2016년 6월 브렉시트 투표",
+        "start": "2016-06-23",
+        "end": "2016-06-27"
+      },
+      "causal_chain": [
+        {
+          "cause": "예상 밖 결과 → 위험 회피",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "안전자산 쏠림",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "경기 우려",
+          "effect": "유가 {oil}, 한국고유 {kr}"
+        }
+      ]
+    },
+    {
+      "code": "trade_war",
+      "name": "미중 무역전쟁",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "관세 전쟁 격화 → 수출국 타격 우려",
+      "event": "미국과 중국이 서로에게 관세를 높이며 갈등이 커짐",
+      "commentary": "세계 1·2위 경제가 관세로 맞서자 두 나라 모두에 수출하는 한국이 끼인 처지가 됐습니다. 한 달 사이 한국 시장이 크게 빠졌습니다.",
+      "baseline": {
+        "label": "2018년 10월 미중 무역전쟁",
+        "start": "2018-10-01",
+        "end": "2018-10-29"
+      },
+      "causal_chain": [
+        {
+          "cause": "관세 → 교역 위축 우려",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "기술주 중심 매도",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "세계 수요 둔화 우려",
+          "effect": "유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "svb_collapse",
+      "name": "미국 은행 파산",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "금리 상승 → 은행 채권 손실 → 뱅크런",
+      "event": "미국 중형 은행이 예금 인출 사태로 이틀 만에 파산함",
+      "commentary": "미국 은행이 하루아침에 무너지며 금융 위기 공포가 돌았지만, 당국이 빠르게 예금을 보장하면서 한국 시장의 충격은 작았습니다. 같은 '은행 파산'이라도 2008년과 결과가 크게 달랐습니다.",
+      "baseline": {
+        "label": "2023년 3월 SVB 파산",
+        "start": "2023-03-08",
+        "end": "2023-03-17"
+      },
+      "causal_chain": [
+        {
+          "cause": "은행 위기 → 금리 인상 멈출 거라는 기대",
+          "effect": "금리 {rate}"
+        },
+        {
+          "cause": "경기 둔화 우려",
+          "effect": "유가 {oil}"
+        },
+        {
+          "cause": "당국의 빠른 대응",
+          "effect": "나스닥 {nasdaq}, 한국고유 {kr}"
+        }
+      ]
+    },
+    {
+      "code": "yen_carry_unwind",
+      "name": "엔캐리 청산",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "일본 금리 인상 → 싼 엔화 빚 청산 → 동시 투매",
+      "event": "일본이 금리를 올리자 엔화로 빌려 투자하던 돈이 한꺼번에 빠져나감",
+      "commentary": "엔화를 싸게 빌려 세계 주식에 투자하던 돈이 한꺼번에 청산되면서, 며칠 사이 한국 시장이 크게 빠졌습니다. 경제 상황보다 돈의 흐름이 시장을 움직인 사례입니다.",
+      "baseline": {
+        "label": "2024년 8월 블랙먼데이",
+        "start": "2024-07-31",
+        "end": "2024-08-05"
+      },
+      "causal_chain": [
+        {
+          "cause": "엔화 빚 청산 → 위험자산 동시 매도",
+          "effect": "한국고유 {kr}, 나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "경기 둔화 우려",
+          "effect": "금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "memory_winter",
+      "name": "메모리 겨울",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "반도체 업황 경고 → 메모리 가격 하락 우려",
+      "event": "대형 투자은행이 '메모리 반도체에 겨울이 온다'는 보고서를 냄",
+      "commentary": "보고서 한 편이 반도체 가격이 꺾일 거라는 공포를 불렀고 한국 시장 전체가 함께 빠졌습니다. 다만 데이터로 보면 반도체 업종만 따로 더 빠졌다고 말할 만큼 뚜렷하지는 않았습니다. 반도체 비중이 큰 한국 시장에서는 반도체 악재가 곧 시장 전체의 악재가 됩니다.",
+      "baseline": {
+        "label": "2021년 8월 메모리 겨울 보고서",
+        "start": "2021-08-09",
+        "end": "2021-08-20"
+      },
+      "causal_chain": [
+        {
+          "cause": "메모리 가격 하락 전망 → 외국인 반도체 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "같은 기간 미국 시장",
+          "effect": "나스닥 {nasdaq}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "dotcom_crash",
+      "name": "닷컴 버블 붕괴",
+      "kind": "event",
+      "event_type": "chronic",
+      "rarity_factor": "kospi",
+      "summary": "기술주 거품 붕괴 → 성장주 폭락",
+      "event": "인터넷 기업 주가가 실적 없이 치솟다가 한꺼번에 무너짐",
+      "commentary": "2000년 3월 나스닥이 정점을 찍은 뒤 기술주 거품이 꺼지면서, 아홉 달 사이 한국 시장도 크게 무너졌습니다. 기대만으로 오른 주가가 얼마나 빨리 꺼질 수 있는지 보여 준 사례입니다.",
+      "baseline": {
+        "label": "2000년 닷컴 버블 붕괴",
+        "start": "2000-03-10",
+        "end": "2000-12-22"
+      },
+      "causal_chain": [
+        {
+          "cause": "기술주 거품 붕괴",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "외국인 자금 이탈",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "경기 둔화 우려",
+          "effect": "금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "sept11",
+      "name": "9·11 테러",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "미국 본토 테러 → 공포 매도",
+      "event": "미국 뉴욕과 워싱턴에서 동시다발 테러가 일어남",
+      "commentary": "미국 본토가 공격받자 다음 날 한국 시장이 하루 만에 크게 빠졌습니다. 미국 증시는 나흘 동안 문을 닫았고, 불확실성이 공포를 키웠습니다.",
+      "baseline": {
+        "label": "2001년 9·11 테러",
+        "start": "2001-09-11",
+        "end": "2001-09-17"
+      },
+      "causal_chain": [
+        {
+          "cause": "테러 공포 → 위험자산 투매",
+          "effect": "한국고유 {kr}, VIX {vix}"
+        },
+        {
+          "cause": "미국 증시 휴장 뒤 재개장",
+          "effect": "나스닥 {nasdaq}"
+        },
+        {
+          "cause": "안전자산 선호",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "card_crisis",
+      "name": "분식회계·카드채 위기",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "대기업 회계 부정 + 카드사 부실 → 신용 불안",
+      "event": "SK글로벌의 대규모 분식회계가 드러나고, 카드사 채권 시장이 얼어붙음",
+      "commentary": "대기업 분식회계 발표와 카드사 부실이 겹치면서 국내 금융 시장에 신용 불안이 번졌습니다. 해외 요인보다 한국 안의 문제가 시장을 흔든 사례입니다.",
+      "baseline": {
+        "label": "2003년 3월 SK글로벌 분식·카드채 위기",
+        "start": "2003-03-10",
+        "end": "2003-03-17"
+      },
+      "causal_chain": [
+        {
+          "cause": "분식회계·카드 부실 → 신용 경색 우려",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "이라크 전쟁 직전 긴장",
+          "effect": "유가 {oil}, VIX {vix}"
+        }
+      ]
+    },
+    {
+      "code": "china_shock_2004",
+      "name": "차이나 쇼크",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "중국 긴축 → 중국 수출 둔화 우려",
+      "event": "중국 정부가 과열된 경기를 식히겠다며 긴축을 예고함",
+      "commentary": "중국 총리가 경기 과열을 잡겠다고 밝히자, 중국 수출 비중이 큰 한국 시장이 한 달도 안 돼 크게 빠졌습니다. 중국 경기가 한국 증시에 얼마나 중요한지 보여 준 사례입니다.",
+      "baseline": {
+        "label": "2004년 4월 차이나 쇼크",
+        "start": "2004-04-27",
+        "end": "2004-05-17"
+      },
+      "causal_chain": [
+        {
+          "cause": "중국 긴축 → 수출 둔화 우려",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "미국 금리 인상 예상",
+          "effect": "금리 {rate}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "외국인 매도 → 원화 약세",
+          "effect": "원/달러 {usdkrw}"
+        }
+      ]
+    },
+    {
+      "code": "emerging_selloff_2006",
+      "name": "신흥국 증시 급락",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "미국 금리 인상 우려 → 신흥국 자금 이탈",
+      "event": "미국 물가와 금리 인상 우려에 신흥국 증시에서 돈이 한꺼번에 빠져나감",
+      "commentary": "미국이 금리를 더 올릴 수 있다는 우려에 신흥국 증시에서 외국인 자금이 빠져나가며, 한 달 사이 한국 시장도 크게 빠졌습니다.",
+      "baseline": {
+        "label": "2006년 5월 신흥국 증시 급락",
+        "start": "2006-05-11",
+        "end": "2006-06-13"
+      },
+      "causal_chain": [
+        {
+          "cause": "미국 금리 인상 우려",
+          "effect": "금리 {rate}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "신흥국 자금 이탈",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}, VIX {vix}"
+        }
+      ]
+    },
+    {
+      "code": "shanghai_crash_2007",
+      "name": "상하이 폭락",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "중국 증시 하루 폭락 → 세계 동반 하락",
+      "event": "상하이 증시가 하루에 9% 가까이 폭락함",
+      "commentary": "중국 증시가 하루 만에 크게 무너지자 세계 증시가 함께 흔들렸고, 한국 시장도 일주일 사이 빠졌습니다.",
+      "baseline": {
+        "label": "2007년 2월 상하이 폭락",
+        "start": "2007-02-26",
+        "end": "2007-03-05"
+      },
+      "causal_chain": [
+        {
+          "cause": "중국 증시 폭락",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "세계 동반 매도",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "안전자산 선호",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}"
+        }
+      ]
+    },
+    {
+      "code": "euro_debt_2010",
+      "name": "유럽 재정위기",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "그리스 부도 우려 → 유럽 은행 불안",
+      "event": "그리스 국가 신용등급이 투기 등급으로 떨어지며 유럽 재정위기가 번짐",
+      "commentary": "그리스 부도 우려가 스페인·포르투갈로 번지고, 미국에서는 몇 분 만에 증시가 폭락한 플래시 크래시까지 겹쳤습니다. 한 달 사이 한국 시장도 크게 빠졌습니다.",
+      "baseline": {
+        "label": "2010년 5월 유럽 재정위기",
+        "start": "2010-04-26",
+        "end": "2010-05-25"
+      },
+      "causal_chain": [
+        {
+          "cause": "유럽 재정위기 확산",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "남북 긴장(천안함 조사 결과 발표)",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "세계 경기 둔화 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "tohoku_quake",
+      "name": "동일본 대지진",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "일본 대지진·원전 사고 → 공포 매도",
+      "event": "일본 동북부에 대지진과 쓰나미가 일어나고 원전 사고가 이어짐",
+      "commentary": "일본 대지진과 후쿠시마 원전 사고로 공포가 커지면서 며칠 동안 한국 시장도 흔들렸습니다. 다만 충격은 짧았습니다.",
+      "baseline": {
+        "label": "2011년 3월 동일본 대지진",
+        "start": "2011-03-10",
+        "end": "2011-03-15"
+      },
+      "causal_chain": [
+        {
+          "cause": "원전 사고 공포",
+          "effect": "한국고유 {kr}, VIX {vix}"
+        },
+        {
+          "cause": "위험 회피",
+          "effect": "원/달러 {usdkrw}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "세계 경기 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "china_crash_2016",
+      "name": "중국 증시 급락",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "중국 증시 거래 중단 사태 → 신흥국 불안",
+      "event": "새해 첫 거래일부터 중국 증시가 급락해 거래가 여러 번 중단됨",
+      "commentary": "2016년 초 중국 증시가 연이어 급락해 거래 정지 장치가 발동되고, 유가 급락까지 겹치며 한국 시장이 6주 동안 빠졌습니다.",
+      "baseline": {
+        "label": "2016년 초 중국 증시 급락",
+        "start": "2015-12-30",
+        "end": "2016-02-12"
+      },
+      "causal_chain": [
+        {
+          "cause": "중국 증시 급락",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "유가 급락 → 세계 경기 우려",
+          "effect": "유가 {oil}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "안전자산 선호",
+          "effect": "금리 {rate}, VIX {vix}"
+        }
+      ]
+    },
+    {
+      "code": "volatility_shock_2018",
+      "name": "변동성 쇼크",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "미국 금리 급등 → 변동성 폭발 → 투매",
+      "event": "미국 금리가 빠르게 오르며 증시 변동성이 한꺼번에 폭발함",
+      "commentary": "미국 임금 상승으로 금리 인상 우려가 커지자 변동성 지수가 하루 만에 두 배 넘게 뛰었고, 변동성에 베팅한 상품들이 무너지며 세계 증시가 급락했습니다.",
+      "baseline": {
+        "label": "2018년 2월 변동성 쇼크",
+        "start": "2018-01-29",
+        "end": "2018-02-09"
+      },
+      "causal_chain": [
+        {
+          "cause": "금리 급등",
+          "effect": "금리 {rate}"
+        },
+        {
+          "cause": "변동성 폭발 → 기계적 매도",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "외국인 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        }
+      ]
+    },
+    {
+      "code": "tariff_shock_2025",
+      "name": "상호관세 쇼크",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "미국 고율 관세 발표 → 세계 무역 위축 공포",
+      "event": "미국이 거의 모든 교역국에 높은 관세를 매기겠다고 발표함",
+      "commentary": "미국이 한국을 포함한 대부분의 나라에 높은 관세를 발표하자 일주일 사이 세계 증시가 급락했습니다. 이후 관세 시행이 90일 미뤄지면서 시장은 반등했습니다.",
+      "baseline": {
+        "label": "2025년 4월 상호관세 쇼크",
+        "start": "2025-04-02",
+        "end": "2025-04-09"
+      },
+      "causal_chain": [
+        {
+          "cause": "관세 → 수출 위축 우려",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "미국 경기 침체 우려",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "수요 감소 전망",
+          "effect": "유가 {oil}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "subprime_2007",
+      "name": "서브프라임 첫 충격",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "미국 부실 주택대출 → 신용시장 경색",
+      "event": "미국 저신용 주택대출(서브프라임)이 부실해지며 이 대출에 투자한 펀드들이 무너짐",
+      "commentary": "코스피가 처음 2,000을 넘은 직후, 미국 서브프라임 대출에 투자한 펀드들이 잇따라 무너지고 유럽 은행이 펀드 환매를 멈추면서 신용시장이 얼어붙었습니다. 한 달이 안 돼 한국 시장도 크게 빠졌고, 1년 뒤 금융위기의 예고편이 됐습니다.",
+      "baseline": {
+        "label": "2007년 7~8월 서브프라임 첫 충격",
+        "start": "2007-07-25",
+        "end": "2007-08-17"
+      },
+      "causal_chain": [
+        {
+          "cause": "부실 대출 → 펀드 손실·환매 중단",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "외국인 자금 회수",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "안전자산 선호",
+          "effect": "금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "euro_debt_2011",
+      "name": "유럽 재정위기 확산",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "그리스 부도 우려 재점화 → 세계 경기 침체 공포",
+      "event": "미국 신용등급 강등 직후, 그리스 부도 우려가 다시 커지고 유럽 은행들이 흔들림",
+      "commentary": "미국 신용등급 강등 충격에서 겨우 반등하던 시장이, 그리스 부도 우려와 세계 경기 침체 공포로 9월 한 달 동안 다시 크게 빠졌습니다. 미국의 경기 부양책이 기대에 못 미친 것도 실망을 키웠습니다.",
+      "baseline": {
+        "label": "2011년 9월 유럽 재정위기 확산",
+        "start": "2011-09-01",
+        "end": "2011-09-26"
+      },
+      "causal_chain": [
+        {
+          "cause": "그리스 부도 우려 → 유럽 은행 불안",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "외국인 매도 → 원화 급락",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}"
+        },
+        {
+          "cause": "세계 경기 침체 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "euro_debt_2012",
+      "name": "유럽 재정위기 2차",
+      "kind": "event",
+      "event_type": "chronic",
+      "rarity_factor": "kospi",
+      "summary": "그리스 탈퇴 우려 + 스페인 은행 위기",
+      "event": "그리스 총선이 혼란에 빠져 유로존 탈퇴 우려가 나오고, 스페인 은행들이 구제금융을 요청함",
+      "commentary": "그리스가 유로존을 떠날 수 있다는 우려와 스페인 은행 부실이 겹치며 넉 달 가까이 시장이 눌렸습니다. 유럽중앙은행 총재가 '유로를 지키기 위해 무엇이든 하겠다'고 말한 뒤에야 바닥을 쳤습니다.",
+      "baseline": {
+        "label": "2012년 4~7월 유럽 재정위기 2차",
+        "start": "2012-04-03",
+        "end": "2012-07-25"
+      },
+      "causal_chain": [
+        {
+          "cause": "유로존 붕괴 우려",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "세계 경기 둔화 → 수출 우려",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "수요 감소 전망",
+          "effect": "유가 {oil}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "oil_crash_2014",
+      "name": "유가 폭락",
+      "kind": "event",
+      "event_type": "chronic",
+      "rarity_factor": "oil",
+      "summary": "공급 과잉 → 유가 반토막",
+      "event": "미국 셰일 증산과 산유국의 감산 거부로 국제 유가가 반년 만에 절반으로 떨어짐",
+      "commentary": "배럴당 100달러를 넘던 유가가 반년 만에 50달러 아래로 떨어졌습니다. 유가 하락은 원가에는 도움이 되지만, 세계 경기가 약하다는 신호와 산유국 금융 불안(러시아 루블 폭락)이 겹치며 한국 시장도 서서히 밀렸습니다.",
+      "baseline": {
+        "label": "2014년 하반기 유가 폭락",
+        "start": "2014-07-30",
+        "end": "2015-01-06"
+      },
+      "causal_chain": [
+        {
+          "cause": "공급 과잉 → 유가 급락",
+          "effect": "유가 {oil}"
+        },
+        {
+          "cause": "세계 경기 둔화 신호·산유국 불안",
+          "effect": "한국고유 {kr}, VIX {vix}"
+        },
+        {
+          "cause": "미국 금리 인상 예상 → 달러 강세",
+          "effect": "원/달러 {usdkrw}, 금리 {rate}, 나스닥 {nasdaq}"
+        }
+      ]
+    },
+    {
+      "code": "trade_talks_2019",
+      "name": "미중 무역협상 결렬",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "미국 관세 인상 → 무역전쟁 재점화",
+      "event": "타결될 것 같던 미중 무역협상이 깨지고 미국이 중국산 수입품 관세를 10%에서 25%로 올림",
+      "commentary": "한국 1분기 성장률이 마이너스로 나온 데 이어, 미국이 중국산 수입품 관세를 크게 올리면서 무역전쟁이 다시 불붙었습니다. 중국 수출 비중이 큰 한국 시장이 한 달 반 동안 빠졌습니다.",
+      "baseline": {
+        "label": "2019년 4~5월 미중 무역협상 결렬",
+        "start": "2019-04-16",
+        "end": "2019-05-29"
+      },
+      "causal_chain": [
+        {
+          "cause": "관세 인상 → 수출 둔화 우려",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "세계 경기 둔화 우려",
+          "effect": "나스닥 {nasdaq}, 유가 {oil}"
+        },
+        {
+          "cause": "안전자산 선호",
+          "effect": "금리 {rate}, VIX {vix}"
+        }
+      ]
+    },
+    {
+      "code": "higher_for_longer_2023",
+      "name": "미국 고금리 장기화",
+      "kind": "event",
+      "event_type": "chronic",
+      "rarity_factor": "rate",
+      "summary": "미국 금리 '더 높게, 더 오래' → 주가 하락",
+      "event": "미국이 금리를 쉽게 내리지 않을 거라는 전망에 10년 국채 금리가 16년 만에 5% 가까이 오름",
+      "commentary": "미국 신용등급 하향과 국채 발행 증가, 금리를 오래 높게 유지하겠다는 연준의 신호가 겹치며 장기 금리가 크게 올랐습니다. 석 달 동안 한국 시장이 꾸준히 밀렸고, 10월에는 중동 전쟁까지 겹쳤습니다.",
+      "baseline": {
+        "label": "2023년 8~10월 미국 고금리 장기화",
+        "start": "2023-08-01",
+        "end": "2023-10-31"
+      },
+      "causal_chain": [
+        {
+          "cause": "장기 금리 급등",
+          "effect": "금리 {rate}"
+        },
+        {
+          "cause": "성장주 할인율 상승",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "달러 강세 → 외국인 매도",
+          "effect": "원/달러 {usdkrw}, 한국고유 {kr}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "japan_export_curbs",
+      "name": "일본 수출규제",
+      "kind": "event",
+      "event_type": "chronic",
+      "rarity_factor": "kospi",
+      "summary": "핵심 소재 수출 제한 → 반도체 생산 차질 우려",
+      "event": "일본이 반도체 핵심 소재의 한국 수출을 제한함",
+      "commentary": "일본이 반도체 핵심 소재 수출을 막자 시장 전체가 흔들렸습니다. 다만 소재를 국산화할 수 있다는 기대에 소재 업종은 시장 평균보다 덜 빠졌습니다. 같은 사건이 업종마다 다르게 작용한 사례입니다.",
+      "baseline": {
+        "label": "2019년 7월 일본 수출규제",
+        "start": "2019-07-01",
+        "end": "2019-08-06"
+      },
+      "causal_chain": [
+        {
+          "cause": "소재 수입 차질 → 반도체 생산 우려",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "같은 기간 세계 시장 흐름",
+          "effect": "나스닥 {nasdaq}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "china_tightening_2010",
+      "name": "중국 긴축·볼커룰",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "중국 돈줄 죄기 + 미국 은행 규제 → 회복장 조정",
+      "event": "중국이 은행 지급준비율을 올리고, 미국이 은행의 위험한 투자를 막는 규제(볼커룰)를 내놓음",
+      "commentary": "금융위기 뒤 오르던 시장이, 중국의 긴축과 미국의 은행 규제 발표, 그리스 재정 불안이 겹치며 3주 동안 조정을 받았습니다.",
+      "baseline": {
+        "label": "2010년 1월 중국 긴축·볼커룰",
+        "start": "2010-01-21",
+        "end": "2010-02-08"
+      },
+      "causal_chain": [
+        {
+          "cause": "중국 긴축 → 수출 둔화 우려",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "미국 은행 규제·그리스 불안",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "위험 회피",
+          "effect": "원/달러 {usdkrw}, 금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "kim_jongil_death_2011",
+      "name": "김정일 사망",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "북한 지도자 사망 + 유럽 불안 → 공포 매도",
+      "event": "유럽 재정위기 해법이 실망을 주던 중 북한 김정일 국방위원장의 사망 소식이 전해짐",
+      "commentary": "유럽 정상회의가 시장 기대에 못 미쳐 불안하던 중, 김정일 사망 소식이 전해진 날 한국 시장이 크게 빠졌습니다. 북한 변수가 시장을 흔든 사례지만 충격은 오래가지 않았습니다.",
+      "baseline": {
+        "label": "2011년 12월 김정일 사망",
+        "start": "2011-12-05",
+        "end": "2011-12-19"
+      },
+      "causal_chain": [
+        {
+          "cause": "북한 정세 불확실성",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "유럽 재정위기 실망",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "세계 경기 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "abenomics_yen_2013",
+      "name": "아베노믹스 엔저",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "엔화 약세 → 일본과 경쟁하는 수출주 부담",
+      "event": "일본이 돈을 크게 풀겠다고 하면서 엔화가 빠르게 약해짐",
+      "commentary": "일본 새 정부가 물가 2% 목표와 대규모 돈 풀기를 내세우자 엔화 가치가 빠르게 떨어졌습니다. 일본 기업과 경쟁하는 한국 수출 기업의 가격 경쟁력이 걱정되며 시장이 한 달 동안 밀렸습니다.",
+      "baseline": {
+        "label": "2013년 1월 아베노믹스 엔저",
+        "start": "2013-01-02",
+        "end": "2013-02-07"
+      },
+      "causal_chain": [
+        {
+          "cause": "엔화 약세 → 수출 경쟁력 우려",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "같은 기간 세계 시장",
+          "effect": "나스닥 {nasdaq}, VIX {vix}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "north_korea_2013",
+      "name": "북한 도발 위협",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "북한 핵실험·위협 + 엔저 → 한국만 약세",
+      "event": "북한이 3차 핵실험 뒤 전쟁 위협을 이어 가고 개성공단 근로자를 철수시킴",
+      "commentary": "북한의 핵실험과 잇따른 위협, 개성공단 중단에 일본의 추가 돈 풀기까지 겹치며, 세계 증시가 오르는 동안 한국 시장만 한 달여 밀렸습니다.",
+      "baseline": {
+        "label": "2013년 3~4월 북한 위협",
+        "start": "2013-02-28",
+        "end": "2013-04-08"
+      },
+      "causal_chain": [
+        {
+          "cause": "북한 위협 → 한국 위험 부각",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "일본 추가 돈 풀기 → 엔저",
+          "effect": "나스닥 {nasdaq}, 금리 {rate}"
+        },
+        {
+          "cause": "같은 기간 세계 시장",
+          "effect": "VIX {vix}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "note7_turmoil_2016",
+      "name": "노트7 단종·정국 혼란",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "대표 기업 악재 + 정치 혼란 + 미국 대선 충격",
+      "event": "갤럭시노트7이 배터리 문제로 단종되고, 국정농단 사태가 터지고, 미국 대선 결과가 예상을 뒤집음",
+      "commentary": "한국 대표 기업의 신제품이 단종되고 국정농단 사태로 정국이 흔들리던 중, 미국 대선 결과까지 예상을 벗어나면서 한국 시장이 한 달 넘게 밀렸습니다.",
+      "baseline": {
+        "label": "2016년 10~11월 노트7 단종·정국 혼란",
+        "start": "2016-09-29",
+        "end": "2016-11-09"
+      },
+      "causal_chain": [
+        {
+          "cause": "국내 악재 겹침",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "미국 대선 불확실성",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "달러 강세",
+          "effect": "원/달러 {usdkrw}, 금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "fed_tightening_2018",
+      "name": "미국 증시 12월 급락",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "연준 금리 인상 + 미국 경기 둔화 우려",
+      "event": "연준이 금리를 또 올리고 내년에도 올리겠다고 하자, 미국 증시가 12월에 크게 빠짐",
+      "commentary": "경기가 꺾이는 신호에도 연준이 금리 인상을 이어 가겠다고 하자 미국 증시가 크게 흔들렸고, 미국 정부 업무 정지까지 겹치며 한국 시장도 한 달여 밀렸습니다.",
+      "baseline": {
+        "label": "2018년 12월 미국 증시 급락",
+        "start": "2018-12-03",
+        "end": "2019-01-03"
+      },
+      "causal_chain": [
+        {
+          "cause": "연준 긴축 → 미국 증시 급락",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "경기 둔화 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        },
+        {
+          "cause": "외국인 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        }
+      ]
+    },
+    {
+      "code": "covid_second_wave_2020",
+      "name": "코로나 2차 유행 우려",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "재확산 공포 + 연준의 어두운 전망",
+      "event": "코로나 반등장이 이어지던 중 재확산 우려와 연준의 비관적 경기 전망이 나옴",
+      "commentary": "코로나 폭락 뒤 빠르게 오르던 시장이 재확산 공포와 연준의 어두운 경기 전망에 흔들렸습니다. 며칠 사이 한국 시장도 빠졌지만 곧 회복했습니다.",
+      "baseline": {
+        "label": "2020년 6월 코로나 2차 유행 우려",
+        "start": "2020-06-10",
+        "end": "2020-06-15"
+      },
+      "causal_chain": [
+        {
+          "cause": "재확산 공포",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "경기 회복 지연 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        },
+        {
+          "cause": "위험 회피",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        }
+      ]
+    },
+    {
+      "code": "retail_frenzy_2021",
+      "name": "증시 과열 경고",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "개인 투자 과열 → 차익 실현 + 미국 공매도 소동",
+      "event": "코스피가 처음 3,000을 넘은 뒤 과열 경고가 나오고, 미국에서는 게임스톱 공매도 소동이 벌어짐",
+      "commentary": "개인 투자자 돈이 몰리며 코스피가 처음 3,000을 넘었지만, 과열 경고와 미국 게임스톱 공매도 소동으로 헤지펀드들이 주식을 팔면서 일주일 사이 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2021년 1월 증시 과열 경고",
+        "start": "2021-01-25",
+        "end": "2021-01-29"
+      },
+      "causal_chain": [
+        {
+          "cause": "과열 → 차익 실현",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "미국 공매도 소동 → 헤지펀드 매도",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "같은 기간 금리·환율",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "fed_hawkish_2022",
+      "name": "연준 매파 발언",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "금리 인상 연장 신호 → 경기 침체 우려",
+      "event": "물가가 꺾이는 듯하던 중 연준이 금리를 더 오래, 더 높게 가져가겠다고 밝힘",
+      "commentary": "물가 둔화 기대로 반등하던 시장이, 연준이 금리를 예상보다 더 높게 유지하겠다고 밝히자 경기 침체 우려에 다시 밀렸습니다.",
+      "baseline": {
+        "label": "2022년 12월 연준 매파 발언",
+        "start": "2022-11-11",
+        "end": "2022-12-23"
+      },
+      "causal_chain": [
+        {
+          "cause": "금리 인상 연장 신호",
+          "effect": "금리 {rate}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "경기 침체 우려",
+          "effect": "유가 {oil}, VIX {vix}"
+        },
+        {
+          "cause": "외국인 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        }
+      ]
+    },
+    {
+      "code": "ai_bubble_fear_2025",
+      "name": "AI 거품 우려",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "AI 투자 과열 논란 → 반도체·기술주 조정",
+      "event": "AI 기업들의 투자와 주가가 지나치게 높다는 거품 논란이 커짐",
+      "commentary": "AI 기대로 코스피가 처음 4,000을 넘은 직후, AI 투자가 과열됐다는 논란이 커지며 기술주 중심으로 3주 동안 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2025년 11월 AI 거품 우려",
+        "start": "2025-11-03",
+        "end": "2025-11-24"
+      },
+      "causal_chain": [
+        {
+          "cause": "AI 거품 논란 → 기술주 매도",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "외국인 차익 실현",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "같은 기간 금리·유가",
+          "effect": "금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "mideast_missile_2006",
+      "name": "북한 미사일·중동 전쟁",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "북한 미사일 발사 + 이스라엘·레바논 전쟁 → 유가 급등",
+      "event": "북한이 미사일을 시험 발사하고, 며칠 뒤 이스라엘과 레바논 헤즈볼라 사이에 전쟁이 터짐",
+      "commentary": "북한의 미사일 발사에 이어 중동에서 전쟁이 터지자 유가가 사상 최고 수준으로 오르며, 일주일 사이 한국 시장이 빠졌습니다.",
+      "baseline": {
+        "label": "2006년 7월 북한 미사일·중동 전쟁",
+        "start": "2006-07-11",
+        "end": "2006-07-18"
+      },
+      "causal_chain": [
+        {
+          "cause": "중동 전쟁 → 유가 급등",
+          "effect": "유가 {oil}, VIX {vix}"
+        },
+        {
+          "cause": "북한 위험",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "같은 기간 미국 시장",
+          "effect": "나스닥 {nasdaq}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "bear_stearns_funds_2007",
+      "name": "베어스턴스 펀드 부실",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "미국 투자은행 펀드 부실 → 서브프라임 첫 경고",
+      "event": "미국 투자은행 베어스턴스의 헤지펀드 두 곳이 부실 주택대출 투자로 무너질 위기에 처함",
+      "commentary": "서브프라임 위기가 본격화하기 한 달 전, 미국 투자은행의 펀드 부실 소식이 처음 전해지며 일주일 사이 한국 시장도 빠졌습니다. 다가올 위기의 첫 경고였습니다.",
+      "baseline": {
+        "label": "2007년 6월 베어스턴스 펀드 부실",
+        "start": "2007-06-19",
+        "end": "2007-06-27"
+      },
+      "causal_chain": [
+        {
+          "cause": "펀드 부실 → 신용 불안",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "미국 금리 상승",
+          "effect": "금리 {rate}"
+        },
+        {
+          "cause": "외국인 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "swine_flu_2009",
+      "name": "신종플루 공포",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "새 독감 확산 → 회복장 속 공포 매도",
+      "event": "멕시코와 미국에서 새로운 독감(신종플루)이 퍼지기 시작함",
+      "commentary": "금융위기 뒤 반등하던 시장이, 새 독감이 세계로 퍼질 수 있다는 공포에 며칠 동안 흔들렸습니다. 실제 피해가 예상보다 작다는 게 알려지며 곧 회복했습니다.",
+      "baseline": {
+        "label": "2009년 4월 신종플루",
+        "start": "2009-04-23",
+        "end": "2009-04-28"
+      },
+      "causal_chain": [
+        {
+          "cause": "전염병 공포",
+          "effect": "VIX {vix}, 한국고유 {kr}"
+        },
+        {
+          "cause": "경기 회복 지연 우려",
+          "effect": "나스닥 {nasdaq}, 유가 {oil}"
+        },
+        {
+          "cause": "안전자산 선호",
+          "effect": "원/달러 {usdkrw}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "arab_spring_2011",
+      "name": "이집트 시위",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "중동 정정 불안 → 유가 상승 + 신흥국 자금 이탈",
+      "event": "튀니지에 이어 이집트에서 대규모 반정부 시위가 일어나 대통령이 물러남",
+      "commentary": "이집트에서 반정부 시위가 커지며 중동 정세가 흔들리자 유가가 오르고 신흥국에서 외국인 자금이 빠져나갔습니다. 대통령이 물러난 날까지 3주 동안 한국 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2011년 1~2월 이집트 시위",
+        "start": "2011-01-19",
+        "end": "2011-02-11"
+      },
+      "causal_chain": [
+        {
+          "cause": "중동 정정 불안 → 유가 상승",
+          "effect": "유가 {oil}, VIX {vix}"
+        },
+        {
+          "cause": "신흥국 자금 이탈",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "같은 기간 미국 시장",
+          "effect": "나스닥 {nasdaq}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "italy_debt_2011",
+      "name": "이탈리아 국채 위기",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "유럽 3위 경제국까지 재정 불안 번짐",
+      "event": "그리스 국민투표 소동에 이어 이탈리아 국채 금리가 위험 수준인 7%를 넘음",
+      "commentary": "그리스가 구제금융을 국민투표에 부치겠다고 해 혼란이 커진 뒤, 유럽 3위 경제국 이탈리아의 국채 금리까지 치솟으며 유럽 재정위기가 번졌습니다. 한 달 동안 한국 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2011년 11월 이탈리아 국채 위기",
+        "start": "2011-10-28",
+        "end": "2011-11-25"
+      },
+      "causal_chain": [
+        {
+          "cause": "유럽 재정위기 확산",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "외국인 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "세계 경기 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        }
+      ]
+    },
+    {
+      "code": "fire_and_fury_2017",
+      "name": "북미 '화염과 분노'",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "북한 미사일 + 미국 대통령 경고 → 전쟁 위기감",
+      "event": "북한이 대륙간탄도미사일을 쏘고, 미국 대통령이 '화염과 분노'를 경고하며 긴장이 커짐",
+      "commentary": "북한의 미사일 발사에 미국 대통령이 강하게 경고하고 북한이 괌 포위 사격을 언급하면서 한반도 긴장이 크게 높아졌습니다. 3주 동안 한국 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2017년 8월 북미 긴장",
+        "start": "2017-07-24",
+        "end": "2017-08-11"
+      },
+      "causal_chain": [
+        {
+          "cause": "한반도 전쟁 위기감",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "위험 회피",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "같은 기간 금리·유가",
+          "effect": "금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "em_currency_2018",
+      "name": "신흥국 통화 불안",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "달러 강세 → 아르헨티나·터키 통화 급락 → 신흥국 자금 이탈",
+      "event": "미국 금리가 오르며 달러가 강해지자 아르헨티나·터키 통화가 급락하고, 이탈리아 정국도 흔들림",
+      "commentary": "미국 금리 상승으로 달러가 강해지자 빚이 많은 신흥국 통화가 급락했고, 이탈리아 정국 혼란과 미중 관세 발표까지 겹치며 한국 시장이 한 달 반 동안 밀렸습니다.",
+      "baseline": {
+        "label": "2018년 5~6월 신흥국 통화 불안",
+        "start": "2018-04-30",
+        "end": "2018-06-18"
+      },
+      "causal_chain": [
+        {
+          "cause": "달러 강세 → 신흥국 통화 급락",
+          "effect": "원/달러 {usdkrw}, 금리 {rate}"
+        },
+        {
+          "cause": "신흥국 자금 이탈",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "유럽 정국·무역 긴장",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "msci_outflow_2019",
+      "name": "외국인 매도 행진",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "지수 비중 조정 + 무역협상 불확실성 → 외국인 연속 매도",
+      "event": "세계 투자자들이 따르는 신흥국 지수에서 한국 비중이 줄고, 외국인이 한 달 가까이 매일 주식을 팜",
+      "commentary": "세계 투자자들이 따르는 신흥국 지수(MSCI)에서 한국 비중이 줄어든 데다 미중 무역협상이 불확실해지자, 외국인이 연속으로 한국 주식을 팔며 3주 동안 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2019년 11~12월 외국인 매도 행진",
+        "start": "2019-11-15",
+        "end": "2019-12-05"
+      },
+      "causal_chain": [
+        {
+          "cause": "지수 비중 조정 → 외국인 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "무역협상 불확실성",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "같은 기간 금리·유가",
+          "effect": "금리 {rate}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "covid_korea_2020",
+      "name": "코로나 국내 재확산",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "국내 집단 감염 → 거리두기 강화 우려",
+      "event": "교회와 광복절 집회를 중심으로 국내 코로나 확진자가 다시 크게 늘어남",
+      "commentary": "국내 코로나 확진자가 집단 감염으로 다시 급증하며 거리두기가 강화되자, 오르던 한국 시장이 일주일 사이 크게 빠졌습니다. 해외가 아니라 국내 사정으로 한국만 흔들린 사례입니다.",
+      "baseline": {
+        "label": "2020년 8월 코로나 국내 재확산",
+        "start": "2020-08-13",
+        "end": "2020-08-20"
+      },
+      "causal_chain": [
+        {
+          "cause": "국내 재확산 → 경기 회복 지연 우려",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "같은 기간 세계 시장",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "같은 기간 금리·환율·유가",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "us_election_2020",
+      "name": "미국 대선 불확실성",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "대선 결과 불확실 + 유럽 재봉쇄 → 위험 회피",
+      "event": "미국 대선을 앞두고 결과 불복 우려가 나오고, 유럽이 코로나로 다시 봉쇄에 들어감",
+      "commentary": "미국 대선 결과를 둘러싼 불확실성과 경기 부양책 협상 난항, 유럽의 재봉쇄가 겹치며 한 달 반 동안 한국 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2020년 9~10월 미국 대선 불확실성",
+        "start": "2020-09-15",
+        "end": "2020-10-30"
+      },
+      "causal_chain": [
+        {
+          "cause": "대선 불확실성",
+          "effect": "VIX {vix}, 나스닥 {nasdaq}"
+        },
+        {
+          "cause": "유럽 재봉쇄 → 경기 우려",
+          "effect": "유가 {oil}, 금리 {rate}"
+        },
+        {
+          "cause": "외국인 매도",
+          "effect": "한국고유 {kr}, 원/달러 {usdkrw}"
+        }
+      ]
+    },
+    {
+      "code": "iran_israel_2024",
+      "name": "이란·이스라엘 충돌",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "중동 무력 충돌 + 미국 금리 인하 기대 후퇴",
+      "event": "이란이 이스라엘을 직접 공격하고 이스라엘이 보복하면서 중동 긴장이 커짐",
+      "commentary": "미국 물가가 예상보다 높아 금리 인하 기대가 줄어든 데다, 이란과 이스라엘이 서로 직접 공격하며 중동 긴장이 커지자 3주 동안 한국 시장이 밀렸습니다.",
+      "baseline": {
+        "label": "2024년 4월 이란·이스라엘 충돌",
+        "start": "2024-03-26",
+        "end": "2024-04-17"
+      },
+      "causal_chain": [
+        {
+          "cause": "중동 충돌 → 유가 불안",
+          "effect": "유가 {oil}, VIX {vix}"
+        },
+        {
+          "cause": "금리 인하 기대 후퇴 → 달러 강세",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}"
+        },
+        {
+          "cause": "외국인 매도",
+          "effect": "한국고유 {kr}, 나스닥 {nasdaq}"
+        }
+      ]
+    },
+    {
+      "code": "tax_reform_2025",
+      "name": "세제 개편 실망",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "주식 양도세 강화 발표 → 하루 급락",
+      "event": "정부가 주식 양도소득세를 내는 대주주 기준을 크게 낮추는 세제 개편안을 발표함",
+      "commentary": "증시를 띄우겠다던 기대와 달리 주식 세금을 늘리는 세제 개편안이 나오자 실망한 투자자들이 팔면서 하루 만에 한국 시장이 크게 빠졌습니다. 정책 하나가 시장을 흔든 사례입니다.",
+      "baseline": {
+        "label": "2025년 8월 세제 개편 실망",
+        "start": "2025-07-30",
+        "end": "2025-08-01"
+      },
+      "causal_chain": [
+        {
+          "cause": "세금 강화 → 투자 심리 위축",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "같은 기간 세계 시장",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "같은 기간 금리·환율·유가",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}, 유가 {oil}"
+        }
+      ]
+    },
+    {
+      "code": "midterm_ai_rout_2026",
+      "name": "중간선거 주간 AI 폭락",
+      "kind": "event",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "AI 투자 의심 + 미국 중간선거 민주당 압승 → 반도체 중심 폭락",
+      "event": "AI 투자가 돈이 될지 의심이 커지던 중, 미국 중간선거에서 민주당이 상·하원을 모두 가져감",
+      "commentary": "10월부터 AI 투자와 미국 금리 걱정으로 반도체주가 흔들리던 중, 미국 중간선거에서 민주당이 압승하자 데이터센터 규제가 강해질 수 있다는 우려까지 겹쳤습니다. 선거 다음 날 미국 반도체주가 하루 12% 폭락했고, 11월 6일 코스피는 장중 8% 넘게 떨어져 거래가 잠시 멈췄습니다. 미국 반도체주는 며칠 만에 대부분 회복했지만 한국은 반도체 대형주 중심으로 일주일 동안 14% 빠진 채 끝났습니다. 선거보다 AI·반도체 매도가 더 큰 원인이었습니다.",
+      "baseline": {
+        "label": "2026년 11월 중간선거 주간",
+        "start": "2026-11-02",
+        "end": "2026-11-09"
+      },
+      "causal_chain": [
+        {
+          "cause": "AI 투자 의심 + 규제 우려 → 반도체주 매도",
+          "effect": "한국고유 {kr}"
+        },
+        {
+          "cause": "미국 시장은 폭락 뒤 대부분 회복",
+          "effect": "나스닥 {nasdaq}, VIX {vix}"
+        },
+        {
+          "cause": "같은 기간 금리·환율·유가",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}, 유가 {oil}"
+        }
+      ]
+    }
+  ],
+  "sector_events": [
+    {
+      "code": "battery_bust",
+      "name": "2차전지 거품 붕괴",
+      "kind": "sector",
+      "event_type": "chronic",
+      "rarity_factor": "kospi",
+      "summary": "과열된 기대 → 전기차 수요 둔화 → 2차전지 급락",
+      "event": "크게 올랐던 2차전지 종목들이 전기차 수요 둔화 소식에 무너짐",
+      "commentary": "모두가 2차전지에 몰렸던 열기가 식으면서 그 업종만 따로 크게 빠졌습니다. 시장 전체 요인으로는 설명되지 않는, 한 업종에 쏠린 기대가 꺼진 사례입니다.",
+      "baseline": {
+        "label": "2023년 하반기 2차전지 급락",
+        "start": "2023-07-26",
+        "end": "2023-10-31"
+      },
+      "causal_chain": [
+        {
+          "cause": "전기차 수요 둔화 → 2차전지 기대 붕괴",
+          "effect": "{sector}"
+        },
+        {
+          "cause": "같은 기간 시장 흐름",
+          "effect": "나스닥 {nasdaq}, 금리 {rate}, 한국고유 {kr}"
+        }
+      ],
+      "sector_effects": [
+        {
+          "group": "3020",
+          "expect": "down",
+          "narrative": "2차전지 기대가 꺼지며 배터리 업종만 따로 더 빠졌습니다."
+        }
+      ]
+    },
+    {
+      "code": "pf_credit_crunch",
+      "name": "부동산 PF 위기",
+      "kind": "sector",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "지자체 보증 채무 불이행 → 단기 자금시장 경색 → 부동산 자금줄 막힘",
+      "event": "지방자치단체가 보증한 채무를 갚지 않겠다고 하자 자금시장이 얼어붙음",
+      "commentary": "믿었던 보증이 흔들리자 부동산 개발에 돈을 대던 단기 자금시장이 얼어붙었습니다. 시장 전체보다 부동산 업종이 따로 크게 빠졌습니다.",
+      "baseline": {
+        "label": "2022년 10월 레고랜드 사태",
+        "start": "2022-09-28",
+        "end": "2022-10-24"
+      },
+      "causal_chain": [
+        {
+          "cause": "보증 신뢰 붕괴 → 자금시장 경색",
+          "effect": "{sector}"
+        },
+        {
+          "cause": "같은 기간 시장 흐름",
+          "effect": "금리 {rate}, 원/달러 {usdkrw}, 한국고유 {kr}"
+        }
+      ],
+      "sector_effects": [
+        {
+          "group": "6020",
+          "expect": "down",
+          "narrative": "자금줄이 막히며 부동산 업종이 따로 더 빠졌습니다."
+        }
+      ]
+    }
+  ],
+  "factor_cards": [
+    {
+      "family": "nasdaq_drop",
+      "name": "나스닥 급락",
+      "driver": "nasdaq",
+      "direction": -1,
+      "driver_label": "나스닥",
+      "summary": "미국 기술주 급락 → 위험 회피 → 한국 성장주 동반 하락",
+      "event": "미국 기술주가 석 달 동안 크게 빠짐",
+      "commentary": "미국 기술주가 빠지면 세계 투자자들이 위험한 자산을 함께 줄입니다. 과거에 나스닥이 이만큼 빠졌을 때 함께 움직인 환율·유가·금리까지 반영했습니다."
+    },
+    {
+      "family": "oil_drop",
+      "name": "유가 급락",
+      "driver": "oil",
+      "direction": -1,
+      "driver_label": "유가",
+      "summary": "세계 수요 둔화 → 유가 급락 → 경기 민감주 하락",
+      "event": "세계 경기가 식으며 유가가 석 달 동안 크게 빠짐",
+      "commentary": "유가가 빠지는 건 대개 세계 수요가 줄었다는 신호라 한국 주식에는 악재였습니다. 다만 연료비가 줄어드는 업종은 덜 다칩니다. 과거에 유가가 이만큼 빠졌을 때 함께 움직인 요인까지 반영했습니다."
+    },
+    {
+      "family": "china_drop",
+      "name": "중국 증시 급락",
+      "driver": "shanghai",
+      "direction": -1,
+      "driver_label": "상하이종합",
+      "summary": "중국 경기 불안 → 중국 증시 급락 → 한국 수출주 부담",
+      "event": "중국 증시가 석 달 동안 크게 빠짐",
+      "commentary": "중국은 한국의 최대 수출 시장이라 중국 경기가 흔들리면 한국 시장도 부담을 받습니다. 과거에 상하이 증시가 이만큼 빠졌을 때 함께 움직인 요인까지 반영했습니다."
+    }
+  ],
+  "rejected": [
+    {
+      "code": "thaad_retaliation",
+      "name": "한한령",
+      "baseline": {
+        "label": "2017년 3월 사드 보복",
+        "start": "2017-02-27",
+        "end": "2017-03-17"
+      },
+      "reason": "2026-12-05 빌드: 콘텐츠 업종 고유 충격 −3.4%, p=0.009로 기준(p<0.001) 미달. 같은 기간 코스피는 빠지지 않아 공격 카드로 의미가 없음. 화장품·면세는 KRICS 중분류로 따로 나눌 수 없음."
+    },
+    {
+      "code": "memory_winter (sector)",
+      "name": "메모리 겨울 업종 카드",
+      "reason": "2026-12-05 빌드: 반도체 업종 고유 충격 −1.9%, p=0.003으로 기준 미달. 업종 보정 없이 사건 카드로만 둠."
+    }
+  ]
+}

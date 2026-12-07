@@ -3,7 +3,7 @@
     python -m app.stress [path/to/stress_bundle.json]
 
 Use it before opening a PR that changes the bundle: the table should match the
-notebook's point estimates (noise and layer 3 excluded).
+notebook's point estimates (noise excluded).
 """
 
 import sys
@@ -18,19 +18,15 @@ def main() -> None:
     bundle = load_bundle(path)
     print(f"OK {bundle.analysis_version}: {len(bundle.cards)} cards, {len(bundle.stocks)} stocks, "
           f"{len(bundle.residual_months)} residual months")
-    missing = [s for s, m in bundle.stocks.items() if m.residuals is None]
-    if missing:
-        print(f"  no residuals (normal noise used): {', '.join(missing)}")
+    missing = sum(m.residuals is None for m in bundle.stocks.values())
+    print(f"  {missing} stocks without residuals (normal noise used), {len(bundle.sector_fallbacks)} sector fallbacks")
     if bundle.market_fallback is None:
         print("  no market_fallback: holdings outside the bundle get no impact")
-    codes = bundle.factor_codes
     for card in bundle.cards:
-        shock = np.array([card.shock[c] for c in codes])
         print(f"\n[{card.code}] {card.name}  T={card.horizon_months}")
-        rows = sorted(
-            ((np.expm1(np.array([m.betas[c] for c in codes]) @ shock), m.name) for m in bundle.stocks.values())
-        )
-        for impact, name in rows:
+        rows = sorted((np.expm1(m.beta * card.sector_moves[m.cell]), m.name) for m in bundle.stocks.values())
+        print(f"  median {rows[len(rows) // 2][0]:+.1%}")
+        for impact, name in rows[:5] + rows[-5:]:
             print(f"  {name:<12} {impact:+.1%}")
 
 

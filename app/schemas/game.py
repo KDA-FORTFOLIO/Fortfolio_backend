@@ -69,12 +69,16 @@ class SectorEffectView(BaseModel):
 class CardView(BaseModel):
     code: str
     name: str
+    kind: Literal["event", "sector", "factor"]
+    tier: Literal["weak", "normal", "strong", "extreme"] | None
+    confidence: Literal["high", "medium", "low"] | None
+    confidence_note: str
     event_type: Literal["acute", "chronic"]
     summary: str
     event: str
     commentary: str
     rarity_text: str
-    baseline: BaselineView
+    baseline: BaselineView | None
     horizon_months: int
     factors: list[FactorShockView]
     context: dict[str, float]

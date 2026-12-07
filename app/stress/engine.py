@@ -1,17 +1,19 @@
-"""Model B: fixed card shock, random stock response.
+"""Model B, the mentor's sector method: fixed sector moves per card, random stock response.
 
-impact = exp(beta . s + noise + layer3) - 1
+impact = exp(beta * S_cell + noise) - 1
 
-* s       card factor shock (fixed per card)
-* beta    per-stock sensitivities, optionally redrawn from their estimate covariance
-* noise   T calendar months of residuals, the same months for every stock
-* layer3  event-specific sector adjustment, only where the analysis confirmed one
+* S_cell  the card's log move for the stock's sector cell (KRICS group x market):
+          event and sector cards replay the real move then; factor cards follow the
+          beta chain driver -> KOSPI/KOSDAQ -> sector
+* beta    the stock's beta to its sector (without itself)
+* noise   T calendar months of residuals against the sector, the same months for every stock
 
 The game plays one seeded simulation per attack.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -56,12 +58,12 @@ def resolve_positions(bundle: Bundle, positions: list[Position]) -> list[Resolve
     return resolved
 
 
-def _shock_vector(bundle: Bundle, card: Card) -> np.ndarray:
-    return np.array([card.shock[code] for code in bundle.factor_codes])
+MARKET_LABELS = {"KOSPI": "코스피", "KOSDAQ": "코스닥", "ALL": "전체 시장"}
 
 
-def _beta_vector(bundle: Bundle, model: StockModel) -> np.ndarray:
-    return np.array([model.betas[code] for code in bundle.factor_codes])
+def _expected(card: Card, model: StockModel) -> float:
+    """Point estimate in log units: the stock's beta x its sector cell's move in this card."""
+    return model.beta * card.sector_moves[model.cell]
 
 
 def simulate_log_returns(
@@ -73,22 +75,15 @@ def simulate_log_returns(
     noise_scale: float = 1.0,
 ) -> np.ndarray:
     """Return an (n, positions) array of simulated log returns."""
-    shock = _shock_vector(bundle, card)
     horizon = card.horizon_months
     log_returns = np.zeros((n, len(resolved)))
     modeled = [index for index, item in enumerate(resolved) if item.model is not None]
 
-    # (a) sensitivities: point estimate, or one draw per simulation from the estimate error.
+    # (a) the sector's move in this card, times the stock's beta to its sector.
     for index in modeled:
-        model = resolved[index].model
-        betas = _beta_vector(bundle, model)
-        if model.beta_cov is not None:
-            draws = rng.multivariate_normal(betas, np.asarray(model.beta_cov), size=n)
-            log_returns[:, index] = draws @ shock
-        else:
-            log_returns[:, index] = betas @ shock
+        log_returns[:, index] = _expected(card, resolved[index].model)
 
-    # (b) company-specific noise.
+    # (b) company-specific noise against its sector.
     if noise_scale > 0:
         bootstrapped = [index for index in modeled if resolved[index].model.residuals is not None]
         if bootstrapped:
@@ -101,13 +96,6 @@ def simulate_log_returns(
                 continue
             sigma = resolved[index].model.sigma * np.sqrt(horizon)
             log_returns[:, index] += noise_scale * rng.normal(0.0, sigma, size=n)
-
-    # (c) layer 3: confirmed sector effects for this event.
-    effects = {effect.sector: effect.log_return for effect in card.sector_effects}
-    for index in modeled:
-        sector = resolved[index].sector
-        if sector in effects:
-            log_returns[:, index] += effects[sector]
     return log_returns
 
 
@@ -119,12 +107,12 @@ def portfolio_returns(impacts: np.ndarray, weights: np.ndarray) -> tuple[np.ndar
     return impacts @ weights, impacts.mean(axis=1)
 
 
-def _format_beta(value: float) -> str:
-    return f"{value:.2f}".replace("-", "−")
+def _pct(log_move: float) -> str:
+    return f"{100 * math.expm1(log_move):+.1f}%".replace("-", "−")
 
 
 def explain(bundle: Bundle, card: Card, item: ResolvedPosition) -> dict:
-    """Point-estimate factor contributions and a one-line reason for one building."""
+    """Market -> sector -> stock parts of the point estimate and a one-line reason for one building."""
     name = item.position.name
     if item.model is None:
         return {
@@ -133,23 +121,28 @@ def explain(bundle: Bundle, card: Card, item: ResolvedPosition) -> dict:
             "reason": f"{name}: 아직 분석 대상이 아닌 종목이라 피해를 계산하지 않았습니다.",
             "sector_effect": None,
         }
-    contributions = {
-        code: item.model.betas[code] * card.shock[code] for code in bundle.factor_codes
-    }
-    top_code = max(contributions, key=lambda code: abs(contributions[code]))
-    factor = next(factor for factor in bundle.factors if factor.code == top_code)
-    direction = factor.up_label if card.shock[top_code] >= 0 else factor.down_label
-    beta = item.model.betas[top_code]
-    reason = (
-        f"{name}: {direction}({factor.sensitivity_label} 민감도 {_format_beta(beta)}) "
-        "영향이 가장 컸습니다."
-    )
+    model = item.model
+    market = card.market_moves[model.market]
+    sector = card.sector_moves[model.cell]
+    # log parts that add up to beta x sector move
+    contributions = {"market": market, "sector": sector - market, "stock": (model.beta - 1) * sector}
+    top = max(contributions, key=lambda code: abs(contributions[code]))
+    when = "이 사건 때" if card.kind != "factor" else "이 카드에서"
+    if model.cell == "ALL":
+        reason = f"{name}: {when} 시장 평균 {_pct(market)}로 계산했습니다(업종 정보가 없는 종목)."
+    else:
+        sector_name = item.sector or "같은 업종"
+        reason = (
+            f"{name}: {when} {MARKET_LABELS[model.market]} 종목 평균 {_pct(market)}, "
+            f"{sector_name} 업종 평균 {_pct(sector)}. 이 종목은 업종 움직임의 {model.beta:.2f}배로 반응해 "
+            f"예상 {_pct(model.beta * sector)}입니다."
+        )
     effect = next((e for e in card.sector_effects if e.sector == item.sector), None)
     if effect is not None and effect.narrative:
         reason = f"{reason} {effect.narrative}"
     return {
         "factor_contributions": {code: round(value, 6) for code, value in contributions.items()},
-        "top_factor": top_code,
+        "top_factor": top,
         "reason": reason,
         "sector_effect": (
             {"sector": effect.sector, "log_return": effect.log_return, "narrative": effect.narrative}

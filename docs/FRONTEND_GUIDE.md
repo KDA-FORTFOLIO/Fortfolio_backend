@@ -138,7 +138,27 @@ export async function enter(nickname, pin) {
 
 모델 B 결과는 공격(`POST /api/v1/attacks`)으로만 받아요. 한 번 실행해서 확정된 결과가 저장돼요. 진지 모드(위험 분석)는 하지 않기로 해서 없앴어요(2026-12-05).
 
-카드 목록은 `GET /api/v1/cards`예요. 카드 코드는 `tightening_shock`(긴축 쇼크), `financial_crisis`(금융위기), `pandemic`(팬데믹), `war_outbreak`(전쟁 발발), `supply_oil_shock`(공급발 유가 쇼크), `won_crash`(원화 급락)예요.
+계산은 업종 방식이에요(2026-12-06부터). **건물 피해 = 그 카드에서 업종(KRICS 중분류 × 코스피·코스닥)이 움직인 폭 × 종목의 업종 베타 + 종목 고유 흔들림.**
+- 사건·업종 카드: 그 기간에 업종이 **실제로** 움직인 폭을 그대로 써요.
+- 요인 카드: 요인 → 코스피·코스닥 → 업종으로 베타를 이어 곱해요.
+- 업종 베타는 최근 3년 일간 수익률로 잰, 업종이 1% 움직일 때 그 종목이 움직이는 비율이에요.
+
+카드 목록은 `GET /api/v1/cards`예요. 지금 48장이고, `kind`로 나눠요. **신뢰도가 낮은 카드는 내보내지 않아요**(2026-12-07). 그래서 요인 카드(`factor`)는 지금 없어요.
+
+| kind | 장수 | 뜻 | 카드 코드 |
+|---|---|---|---|
+| `event` | 47 | 실제 있었던 기간을 그대로 재생 | `tightening_shock`, `financial_crisis`, `pandemic`, `war_outbreak`, `us_downgrade`, `taper_tantrum`, `yuan_devaluation`, `brexit_vote`, `trade_war`, `svb_collapse`, `yen_carry_unwind`, `memory_winter`, `dotcom_crash`, `sept11`, `card_crisis`, `china_shock_2004`, `emerging_selloff_2006`, `shanghai_crash_2007`, `euro_debt_2010`, `tohoku_quake`, `china_crash_2016`, `volatility_shock_2018`, `tariff_shock_2025`, `subprime_2007`, `euro_debt_2011`, `euro_debt_2012`, `trade_talks_2019`, `higher_for_longer_2023`, `japan_export_curbs`, `china_tightening_2010`, `kim_jongil_death_2011`, `note7_turmoil_2016`, `fed_tightening_2018`, `covid_second_wave_2020`, `retail_frenzy_2021`, `ai_bubble_fear_2025`, `mideast_missile_2006`, `bear_stearns_funds_2007`, `swine_flu_2009`, `arab_spring_2011`, `fire_and_fury_2017`, `msci_outflow_2019`, `covid_korea_2020`, `us_election_2020`, `iran_israel_2024`, `tax_reform_2025`, `midterm_ai_rout_2026` |
+| `sector` | 1 | 한 업종만 시장보다 따로 크게 움직인 사건. 그 몫은 `sector_effects`에 설명으로 와요(피해 계산에는 이미 들어 있어요) | `pf_credit_crunch` |
+| `factor` | 0 | 한 변수가 석 달 동안 크게 움직이는 가상 상황, 강도 4단계. 신뢰도가 낮아 지금은 내보내지 않아요 | |
+
+필드:
+
+- `tier`: factor 카드만 있어요(`weak`/`normal`/`strong`/`extreme`). 지금 카드는 모두 `null`이에요.
+- `baseline`: event·sector 카드의 실제 기간.
+- `confidence`: `high` 또는 `medium`. 카드가 일어날 확률이 아니라, **이 계산이 마을 피해를 얼마나 비슷하게 재현하는지**예요. 근거 문장은 `confidence_note`에 있어요.
+  - 그 사건을 다시 돌려 봐요. 종목마다 자기 움직임은 빼고, 업종의 실제 움직임과 사건 전 3년 업종 베타로 계산해서 무작위 10종목 마을의 실제 피해와 비교해요.
+  - 오차가 실제 크기의 25% 이내면 `high`, 50% 이내면 `medium`이에요. 지금 `high` 22, `medium` 26장이에요.
+  - 화면에 그대로 보여 주는 걸 권해요.
 
 ### 4-1. 공격: `POST /api/v1/attacks`
 
@@ -170,12 +190,12 @@ export async function enter(nickname, pin) {
           "symbol": "005930",
           "name": "삼성전자",
           "weight": 0.17073171,
-          "sector": "반도체",
+          "sector": "반도체 및 디스플레이",
           "model_source": "symbol",
-          "impact_pct": -0.32024672,
-          "factor_contributions": { "rate": -0.0484, "nasdaq": -0.176448, "usdkrw": -0.016409, "oil": 0.004446, "kr": -0.006041 },
-          "top_factor": "nasdaq",
-          "reason": "삼성전자: 나스닥 하락(나스닥 민감도 0.47) 영향이 가장 컸습니다.",
+          "impact_pct": -0.27827162,
+          "factor_contributions": { "market": -0.287605, "sector": -0.247239, "stock": 0.088838 },
+          "top_factor": "market",
+          "reason": "삼성전자: 이 사건 때 코스피 종목 평균 −25.0%, 반도체 및 디스플레이 업종 평균 −41.4%. 이 종목은 업종 움직임의 0.83배로 반응해 예상 −36.0%입니다.",
           "sector_effect": null
         }
       ]
@@ -189,11 +209,17 @@ export async function enter(nickname, pin) {
 - **마을 전체 피해율:** `weighted_return_pct` (-0.41 = 41% 하락)
 - **건물별 피해율:** `impact_details[].impact_pct`. 건물이 부서지는 정도에 써요.
 - **원 단위 손익:** `base_value × weighted_return_pct`. 건물별 손익은 `보유금액 × impact_pct`예요.
-- **"더보기" 해설:** `reason`, 그리고 가장 큰 원인인 `top_factor`
-- **`model_source`가 `"unmodeled"`인 종목:** 아직 모델에 없는 종목이라 피해가 0이에요. 지금 모델에 있는 종목은 11개뿐이에요: 삼성전자, SK하이닉스, NAVER, 카카오, 삼성SDI, 현대차, 기아, S-Oil, 대한항공, 아모레퍼시픽, POSCO홀딩스.
+- **"더보기" 해설:** `reason`
+- **피해를 시장 → 업종 → 종목으로 나눈 값:** `factor_contributions`. 로그 값이고, 셋을 더하면 흔들림을 뺀 예상 피해예요.
+  - `market`: 시장 평균이 움직인 몫
+  - `sector`: 업종이 시장보다 더(덜) 움직인 몫
+  - `stock`: 종목 베타가 1이 아니라서 생긴 몫
+  - `top_factor`: 셋 중 가장 큰 것
+  - `impact_pct`와 다른 건 종목 고유 흔들림 때문이에요.
+- **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목). `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
 - 지난 공격은 `GET /api/v1/attacks/{id}`로 다시 열어요. 방어자에게만 `holdings`가 채워져 와요.
 
-`impact_details[].sector`("반도체")는 모델 B가 쓰는 분류라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
+`impact_details[].sector`("반도체 및 디스플레이")는 모델 B가 쓰는 KRICS 중분류 이름이라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
 
 ## 5. 시세, 종목, 차트
 

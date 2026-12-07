@@ -1,7 +1,7 @@
-"""Published output of the offline stress-test analysis (model B).
+"""Published output of the offline stress-test analysis (model B, the mentor's sector method).
 
 The analysis team exports one JSON bundle per analysis version. The backend
-only reads it: factor shocks, per-stock sensitivities and residuals are never
+only reads it: sector moves, per-stock sector betas and residuals are never
 estimated at request time. See analysis/README.md for the export contract.
 """
 
@@ -13,14 +13,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
 from pydantic import BaseModel, Field, model_validator
 
 
 class Factor(BaseModel):
+    """A macro variable a card shows (display only: the engine works from sector moves)."""
+
     code: str = Field(min_length=1, max_length=40)
     name: str
-    # Shown in the per-building reason, e.g. "환율 민감도 −0.81".
     sensitivity_label: str
     # pp: shock is a percentage-point difference (rates). log: shock is ln(end/start).
     unit: Literal["pp", "log"]
@@ -28,23 +28,31 @@ class Factor(BaseModel):
     down_label: str
 
 
+MARKETS = ("KOSPI", "KOSDAQ", "ALL")
+
+
 class StockModel(BaseModel):
     name: str
     sector: str | None = None
-    # Monthly OLS loadings. Rate per 1%p; other factors per 1.0 log change.
-    betas: dict[str, float]
-    # Covariance of the beta estimates, rows/columns in bundle factor order.
-    beta_cov: list[list[float]] | None = None
-    # Monthly residual standard deviation (log return).
+    # Sector cell: "<KRICS group>|KOSPI", "<group>|KOSDAQ", "<group>|ALL" or "ALL" (whole market).
+    cell: str = Field(min_length=1)
+    # Beta to the cell index (without the stock itself), daily returns.
+    beta: float
+    # Monthly residual standard deviation against the cell (log return).
     sigma: float = Field(ge=0)
     # Monthly residuals aligned with Bundle.residual_months. When present the
     # engine resamples calendar months shared by every stock; otherwise it
     # falls back to independent N(0, sigma^2 * T) noise.
     residuals: list[float] | None = None
 
+    @property
+    def market(self) -> str:
+        """KOSPI, KOSDAQ, or ALL for a cell across both markets."""
+        return self.cell.split("|")[1] if "|" in self.cell else "ALL"
+
 
 class SectorEffect(BaseModel):
-    """Layer 3: an event-specific log-return adjustment for one sector."""
+    """A sector card's story: how far one sector moved apart from the market (already in sector_moves)."""
 
     sector: str
     log_return: float
@@ -65,14 +73,27 @@ class Baseline(BaseModel):
 class Card(BaseModel):
     code: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9_]+$")
     name: str = Field(min_length=1, max_length=120)
+    # event: replays a real period. sector: event plus a measured sector-only move.
+    # factor: one variable moves by a percentile of its history, with what usually comes with it.
+    kind: Literal["event", "sector", "factor"] = "event"
+    # factor cards only: 75th / 90th / 95th percentile or historical worst 3-month move.
+    tier: Literal["weak", "normal", "strong", "extreme"] | None = None
+    # How well the method reproduces village damage (not how likely the card is); basis in confidence_note.
+    confidence: Literal["high", "medium", "low"] | None = None
+    confidence_note: str = ""
     event_type: Literal["acute", "chronic"]
     summary: str
     event: str
     commentary: str
     rarity_text: str
-    baseline: Baseline
+    baseline: Baseline | None = None  # required for event and sector cards
     horizon_months: int = Field(ge=1, le=24)
+    # Macro factor moves, for display (%p for rates, log otherwise).
     shock: dict[str, float]
+    # Log move per sector cell (event: the real move then; factor: the beta chain), every cell + "ALL".
+    sector_moves: dict[str, float]
+    # Log move of the average stock per market: KOSPI, KOSDAQ, ALL.
+    market_moves: dict[str, float]
     context: dict[str, float] = Field(default_factory=dict)
     extremity_top_pct: float | None = None
     causal_chain: list[CausalStep] = Field(default_factory=list)
@@ -115,19 +136,10 @@ class Bundle(BaseModel):
         models += [(f"sector_fallbacks.{key}", model) for key, model in self.sector_fallbacks.items()]
         if self.market_fallback is not None:
             models.append(("market_fallback", self.market_fallback))
+        cells = {model.cell for _, model in models}
         for label, model in models:
-            if set(model.betas) != expected:
-                raise ValueError(f"{label}: betas must have exactly the factors {codes}")
-            if not all(math.isfinite(value) for value in model.betas.values()):
-                raise ValueError(f"{label}: betas must be finite")
-            if model.beta_cov is not None:
-                cov = np.asarray(model.beta_cov, dtype=float)
-                if cov.shape != (len(codes), len(codes)):
-                    raise ValueError(f"{label}: beta_cov must be {len(codes)}x{len(codes)}")
-                if not np.allclose(cov, cov.T, atol=1e-10):
-                    raise ValueError(f"{label}: beta_cov must be symmetric")
-                if np.linalg.eigvalsh(cov).min() < -1e-10:
-                    raise ValueError(f"{label}: beta_cov must be positive semi-definite")
+            if not math.isfinite(model.beta):
+                raise ValueError(f"{label}: beta must be finite")
             if model.residuals is not None:
                 if len(model.residuals) != months:
                     raise ValueError(f"{label}: residuals must align with residual_months ({months})")
@@ -140,8 +152,19 @@ class Bundle(BaseModel):
         for card in self.cards:
             if set(card.shock) != expected:
                 raise ValueError(f"card {card.code}: shock must have exactly the factors {codes}")
-            if card.baseline.end < card.baseline.start:
+            if missing := cells - set(card.sector_moves):
+                raise ValueError(f"card {card.code}: sector_moves misses cells {sorted(missing)[:5]}")
+            if set(card.market_moves) != set(MARKETS):
+                raise ValueError(f"card {card.code}: market_moves must have exactly {list(MARKETS)}")
+            moves = list(card.sector_moves.values()) + list(card.market_moves.values())
+            if not all(math.isfinite(value) for value in moves):
+                raise ValueError(f"card {card.code}: sector and market moves must be finite")
+            if card.kind != "factor" and card.baseline is None:
+                raise ValueError(f"card {card.code}: event and sector cards need a baseline")
+            if card.baseline is not None and card.baseline.end < card.baseline.start:
                 raise ValueError(f"card {card.code}: baseline ends before it starts")
+            if (card.kind == "factor") != (card.tier is not None):
+                raise ValueError(f"card {card.code}: tier is for factor cards only, and they need one")
             sectors = [effect.sector for effect in card.sector_effects]
             if len(set(sectors)) != len(sectors):
                 raise ValueError(f"card {card.code}: one sector effect per sector")
