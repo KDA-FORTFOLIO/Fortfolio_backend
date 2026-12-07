@@ -93,6 +93,18 @@ class AttackInput(BaseModel):
     card_code: str = Field(min_length=1, max_length=80)
 
 
+class StressHoldingInput(BaseModel):
+    symbol: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=100)
+    weight: float = Field(gt=0)
+    asset_group: str | None = Field(default=None, max_length=100)  # KRICS group code; used when the symbol has no model
+
+
+class StressTestInput(BaseModel):
+    card_code: str = Field(min_length=1, max_length=80)
+    holdings: list[StressHoldingInput] = Field(min_length=1, max_length=100)
+
+
 class AttackCardResultView(BaseModel):
     card_code: str
     card_name: str

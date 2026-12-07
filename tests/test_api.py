@@ -156,3 +156,23 @@ async def test_portfolio_has_sector_and_live_price(client):
     assert Decimal(samsung["current_price"]) == Decimal("71900") and Decimal(samsung["current_value"]) == Decimal("719000")
     # Samsung at 71,900 x 10, the other two at their saved values (no live price).
     assert Decimal(body["current_total_value"]) == Decimal("719000") + Decimal("500000") + Decimal("10000")
+
+
+async def test_stress_test_scores_any_holdings_without_saving(client):
+    body = {"card_code": "financial_crisis", "holdings": [
+        {"symbol": "005930", "name": "삼성전자", "weight": 3},
+        {"symbol": "G5030", "name": "반도체 평균", "weight": 1, "asset_group": "5030"},
+    ]}
+    response = await client.post("/api/v1/stress-test", json=body, headers=ATTACKER)
+    assert response.status_code == 200
+    result = response.json()
+    rows = {row["symbol"]: row for row in result["impact_details"]}
+    assert result["card_name"] == "금융위기" and rows["005930"]["weight"] == pytest.approx(0.75)
+    assert rows["005930"]["model_source"] == "symbol" and rows["G5030"]["model_source"] == "sector"
+    expected = sum(row["weight"] * row["impact_pct"] for row in rows.values())
+    assert float(result["weighted_return_pct"]) == pytest.approx(expected, abs=1e-6)
+
+    assert (await client.get("/api/v1/attacks/received", headers=ATTACKER)).json() == []
+    assert (await client.post("/api/v1/stress-test", json={**body, "card_code": "nope"}, headers=ATTACKER)).status_code == 404
+    assert (await client.post("/api/v1/stress-test", json={**body, "holdings": []}, headers=ATTACKER)).status_code == 422
+    assert (await client.post("/api/v1/stress-test", json=body)).status_code == 401

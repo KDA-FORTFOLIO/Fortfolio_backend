@@ -13,12 +13,14 @@ from app.core.auth import current_user_id
 from app.db.models import Attack, AttackCardResult, AttackHoldingSnapshot, CardHand, Portfolio, PortfolioHolding, Stock
 from app.db.session import get_db
 from app.schemas.game import (
+    AttackCardResultView,
     AttackInput,
     AttackSummaryView,
     AttackView,
     CardView,
     PortfolioHoldingView,
     PortfolioView,
+    StressTestInput,
     TierView,
     VillageSummaryView,
 )
@@ -274,6 +276,31 @@ async def _already_paid(db: AsyncSession, attacker_id: str, village: Portfolio) 
         .options(selectinload(Attack.holdings))
     )
     return last_paid is not None and _composition(last_paid.holdings) == _composition(village.holdings)
+
+
+@router.post("/stress-test", response_model=AttackCardResultView, tags=["cards"])
+async def stress_test(
+    payload: StressTestInput,
+    _: str = Depends(current_user_id),
+    bundle: Bundle = Depends(get_bundle),
+):
+    """Play one card on any holdings, for practice and the self test. Saves nothing and pays nothing."""
+    card = _card_or_404(bundle, payload.card_code)
+    total = sum(item.weight for item in payload.holdings)
+    positions = [Position(item.symbol, item.name, item.weight / total, item.asset_group) for item in payload.holdings]
+    seed = secrets.randbits(63)
+    outcome = play_card(bundle, card, positions, seed)
+    return AttackCardResultView(
+        card_code=card.code,
+        card_name=card.name,
+        analysis_version=bundle.analysis_version,
+        play_order=1,
+        seed=seed,
+        noise_scale=outcome["noise_scale"],
+        weighted_return_pct=_pct(outcome["weighted_return_pct"]),
+        equal_weight_return_pct=_pct(outcome["equal_weight_return_pct"]),
+        impact_details=outcome["impact_details"],
+    )
 
 
 @router.post("/attacks", response_model=AttackView, status_code=201, tags=["attacks"])
