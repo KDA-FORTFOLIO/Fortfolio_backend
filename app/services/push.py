@@ -4,6 +4,7 @@ import json
 import logging
 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+import requests
 from py_vapid import Vapid
 from py_vapid.utils import b64urlencode
 from pywebpush import webpush
@@ -14,6 +15,10 @@ log = logging.getLogger(__name__)
 
 # Phones that are off get the notification when they come back within a day.
 TTL_SECONDS = 24 * 60 * 60
+
+# Ignores HTTPS_PROXY: on the server that is the Kiwoom-only proxy, which refuses the push services.
+_direct = requests.Session()
+_direct.trust_env = False
 
 
 def _private_key() -> str:
@@ -46,6 +51,7 @@ def send(subscription: dict, payload: dict) -> None:
             vapid_claims={"sub": settings.vapid_subject},  # new dict each time: webpush writes aud and exp into it
             ttl=TTL_SECONDS,
             timeout=10,
+            requests_session=_direct,
         )
     except Exception as error:  # the message can hold the endpoint, a secret URL, so only its kind is logged
         response = getattr(error, "response", None)

@@ -94,3 +94,12 @@ async def test_public_key_comes_from_the_private_key(client, monkeypatch):
     monkeypatch.setattr(settings, "vapid_private_key", SecretStr(TEST_KEY))
     key = (await client.get("/api/v1/push/key")).json()["public_key"]
     assert len(key) == 87 and key.startswith("B")  # 65-byte uncompressed P-256 point, base64url
+
+
+def test_push_skips_the_servers_proxy(monkeypatch):
+    """HTTPS_PROXY on the server is the Kiwoom-only proxy; a push sent through it is refused."""
+    monkeypatch.setattr(settings, "vapid_private_key", SecretStr(TEST_KEY))
+    used = []
+    monkeypatch.setattr(push, "webpush", lambda *_, requests_session, **__: used.append(requests_session.trust_env))
+    push.send(SUBSCRIPTION, {})
+    assert used == [False]
