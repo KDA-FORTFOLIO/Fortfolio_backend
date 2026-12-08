@@ -26,3 +26,5 @@ services:
         sync: false
       - key: KIWOOM_SECRET_KEY
         sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false

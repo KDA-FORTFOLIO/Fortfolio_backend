@@ -3,11 +3,12 @@ from datetime import timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import current_user_id, hash_pin, hash_token, pin_matches
-from app.db.models import Player
+from app.db.models import Player, PushSubscription
 from app.db.models.game import utc_now
 from app.db.session import get_db
 from app.schemas.auth import EnterInput, EnterView, MeView
@@ -47,6 +48,8 @@ async def enter(payload: EnterInput, db: AsyncSession = Depends(get_db)) -> Ente
     token = secrets.token_urlsafe(32)
     player.token_hash = hash_token(token)
     try:
+        # This sign-in signs the previous device out, so stop notifying it; the app subscribes again.
+        await db.execute(delete(PushSubscription).where(PushSubscription.owner_id == player.nickname))
         await db.commit()
     except IntegrityError:  # someone registered the same nickname a moment earlier
         await db.rollback()

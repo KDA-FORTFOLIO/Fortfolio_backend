@@ -362,7 +362,55 @@ export async function enter(nickname, pin) {
 - `tier`: `bronze`, `silver`, `gold`, `platinum`, `diamond`, `master` 중 하나예요. 마스터면 `next_tier`, `next_tier_at`이 `null`이에요.
 - 구간은 **임시**예요: 실버 200만, 골드 500만, 플래티넘 1,000만, 다이아 3,000만, 마스터 1억. 팀이 정하면 바뀌어요.
 
-## 12. 아직 백엔드에 없는 것
+## 12. 푸시 알림 (공격받았을 때)
+
+누가 내 마을을 공격하면(`POST /attacks`) 서버가 웹 푸시를 보내요. 받는 곳은 그 닉네임으로 **지금 로그인해 있는 기기 하나**예요.
+
+| 요청 | 응답 | 언제 |
+|---|---|---|
+| `GET /api/v1/push/key` | `{ "public_key": "B…" }` | 구독하기 직전. 로그인 없이 돼요. 서버에 키가 없으면 `503`(로컬 서버는 보통 없어요) |
+| `PUT /api/v1/push/subscription` | `{ "subscribed": true }` | 알림을 켤 때, 그리고 권한이 이미 있으면 **로그인 직후와 앱을 열 때마다**. 여러 번 불러도 돼요 |
+| `DELETE /api/v1/push/subscription` | `{ "subscribed": false }` | 로그아웃할 때 **토큰을 지우기 전에** |
+
+- `PUT`의 body는 브라우저가 준 구독 그대로예요: `JSON.stringify(subscription)` → `{ "endpoint": "https://…", "keys": { "p256dh": "…", "auth": "…" } }`. `endpoint`가 크롬·사파리·파이어폭스·엣지의 푸시 서비스 주소가 아니면 `422`예요.
+- 한 기기는 한 닉네임에게만 알려요. 같은 폰에서 다른 닉네임으로 들어가 `PUT`하면 앞 닉네임의 알림은 그 폰으로 가지 않아요.
+- 다른 기기에서 입장하면(`POST /auth/enter`) 서버가 이전 기기의 구독을 지워요. 그래서 입장한 뒤에는 `PUT`을 다시 불러야 해요.
+- 알림에 담기는 JSON: `{ "title": "마을이 공격받았어요", "body": "개미왕님이 금융위기 카드로 공격했어요", "attack_id": "…" }`. `attack_id`로 `GET /attacks/{id}`를 열 수 있어요.
+- 아이폰은 홈 화면에 추가한 앱에서만 받아요(iOS 16.4 이상). 권한 요청은 버튼을 누른 순간에 해야 해요. 폰이 꺼져 있으면 하루 안에 켜질 때 도착해요.
+
+`public/sw.js` (알림을 띄우는 서비스 워커):
+
+```js
+self.addEventListener("push", (event) => {
+  const data = event.data.json();
+  event.waitUntil(self.registration.showNotification(data.title, { body: data.body, icon: "icon-192.png", data }));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(clients.openWindow(self.registration.scope));
+});
+```
+
+앱 쪽:
+
+```js
+// "알림 켜기" 버튼에서 불러요. Notification.permission이 이미 "granted"면 앱을 열 때도 불러서 서버와 맞춰요.
+export async function enablePush() {
+  if (!("PushManager" in window) || (await Notification.requestPermission()) !== "granted") return false;
+  const registration = await navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js");
+  await navigator.serviceWorker.ready;
+  const { public_key } = await api("/push/key");
+  const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: public_key });
+  await api("/push/subscription", { method: "PUT", body: JSON.stringify(subscription) });
+  return true;
+}
+
+// 로그아웃: 실패해도 로그아웃은 계속해요.
+await api("/push/subscription", { method: "DELETE" }).catch(() => {});
+localStorage.removeItem("token");
+```
+
+## 13. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.
 - ETF

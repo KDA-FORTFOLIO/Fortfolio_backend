@@ -66,6 +66,8 @@ Players call `POST /api/v1/auth/enter` with a nickname and a 4-digit PIN: a new 
 | `DATABASE_URL` | PostgreSQL URL; `postgres://` and `postgresql://` URLs are converted for asyncpg |
 | `DATABASE_SSL` | `true` for Supabase |
 | `CORS_ORIGINS` | JSON array of allowed web origins (default includes the Vite dev server, `http://localhost:5173`) |
+| `VAPID_PRIVATE_KEY` | Web Push key for attack notifications; make one with `python -m app.services.push`. Empty: nothing is sent. Changing it invalidates every device's subscription |
+| `VAPID_SUBJECT` | Contact URL the push services see (`https:` or `mailto:`); defaults to the Render server address |
 | `STRESS_BUNDLE_PATH` | Optional override for the analysis bundle (defaults to `app/data/stress_bundle.json`) |
 
 ## Deployment (Render + Supabase)

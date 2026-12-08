@@ -3,14 +3,16 @@ import secrets
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import current_user_id
-from app.db.models import Attack, AttackCardResult, AttackHoldingSnapshot, CardHand, Portfolio, PortfolioHolding, Stock
+from app.db.models import (
+    Attack, AttackCardResult, AttackHoldingSnapshot, CardHand, Portfolio, PortfolioHolding, PushSubscription, Stock,
+)
 from app.db.session import get_db
 from app.schemas.game import (
     AttackCardResultView,
@@ -24,7 +26,7 @@ from app.schemas.game import (
     TierView,
     VillageSummaryView,
 )
-from app.services import tutorial
+from app.services import push, tutorial
 from app.services.economy import add_cash, cash_balance, cash_reasons
 from app.stress.bundle import Bundle, Card, get_bundle
 from app.stress.engine import Position, play_card
@@ -306,6 +308,7 @@ async def stress_test(
 @router.post("/attacks", response_model=AttackView, status_code=201, tags=["attacks"])
 async def create_attack(
     payload: AttackInput,
+    background: BackgroundTasks,
     attacker_id: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
     bundle: Bundle = Depends(get_bundle),
@@ -372,6 +375,18 @@ async def create_attack(
     if paid:
         add_cash(db, attacker_id, PVP_REWARD, "attack_reward", str(attack.id))
     await db.commit()
+
+    device = await db.get(PushSubscription, payload.defender_id)
+    if device is not None:  # sent after the response, so a slow push service does not hold up the attacker
+        background.add_task(
+            push.send,
+            {"endpoint": device.endpoint, "keys": {"p256dh": device.p256dh, "auth": device.auth}},
+            {
+                "title": "마을이 공격받았어요",
+                "body": f"{attacker_id}님이 {card.name} 카드로 공격했어요",
+                "attack_id": str(attack.id),
+            },
+        )
 
     attack = await db.scalar(
         select(Attack)

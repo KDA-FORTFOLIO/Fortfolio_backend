@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     kiwoom_secret_key: SecretStr | None = None
     # Keep one websocket open for 0B (주식체결) ticks of the symbols the app has priced.
     kiwoom_realtime: bool = False
+    # Web Push (VAPID). Without the key no notification is sent. New key: python -m app.services.push
+    vapid_private_key: SecretStr | None = None
+    # Contact the push services see for this server; must be an https: or mailto: URL.
+    vapid_subject: str = "https://fortfolio-backend-ig9p.onrender.com"
 
     model_config = SettingsConfigDict(
         env_file=".env",
