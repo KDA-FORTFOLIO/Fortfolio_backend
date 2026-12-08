@@ -396,12 +396,27 @@ export async function enter(nickname, pin) {
 ## 11. 티어: `GET /api/v1/tier/me`
 
 ```json
-{ "cash": "1200000.00000000", "village_value": "0", "total_assets": "1200000.00000000", "tier": "bronze", "next_tier": "silver", "next_tier_at": "2000000" }
+{ "cash": "1200000.00000000", "village_value": "0", "total_assets": "1200000.00000000", "tier": "bronze", "next_tier": "silver", "next_tier_at": "2000000",
+  "ladder": [{ "tier": "bronze", "floor": "0" }, { "tier": "silver", "floor": "2000000" }, { "tier": "gold", "floor": "5000000" }, { "tier": "platinum", "floor": "10000000" }, { "tier": "diamond", "floor": "30000000" }, { "tier": "master", "floor": null }] }
 ```
 
 - 총자산(`total_assets`) = 현금 + 마을 가치(실시간 시세)예요.
-- `tier`: `bronze`, `silver`, `gold`, `platinum`, `diamond`, `master` 중 하나예요. 마스터면 `next_tier`, `next_tier_at`이 `null`이에요.
-- 구간은 **임시**예요: 실버 200만, 골드 500만, 플래티넘 1,000만, 다이아 3,000만, 마스터 1억. 팀이 정하면 바뀌어요.
+- `tier`: `bronze`, `silver`, `gold`, `platinum`, `diamond`, `master` 중 하나예요. `master`가 앱의 **영웅**이에요.
+- **영웅(2026-12-08):** 금액 구간이 아니라 **서버 전체 총자산 TOP 10**이에요. 금액과 상관없이 1~10등이면 영웅이고, 10등 밖으로 밀리면 금액 구간 티어로 돌아가요.
+  - 영웅이면 `next_tier`, `next_tier_at`이 `null`이에요. 다이아몬드면 `next_tier: "master"`, `next_tier_at: null`(금액이 아니라 TOP 10 자리라서)이에요.
+  - `ladder`의 `master` 구간도 `floor: null`이에요. 카드에는 "TOP 10"이라고 보여 주세요.
+- 다른 구간은 **임시**예요: 실버 200만, 골드 500만, 플래티넘 1,000만, 다이아 3,000만. 팀이 정하면 바뀌어요.
+
+### 11-1. 영웅 TOP 10: `GET /api/v1/tier/top`
+
+```json
+[{ "rank": 1, "nickname": "마스터2" }, { "rank": 2, "nickname": "마스터1" }, "…", { "rank": 10, "nickname": "플래티넘2" }]
+```
+
+- 서버 전체 플레이어(`players`에 있는 닉네임)를 총자산으로 줄 세운 상위 10명이에요. 순위와 닉네임만 와요(금액은 보내지 않아요). 총자산이 같으면 닉네임 순이에요.
+- 플레이어가 10명보다 적으면 그만큼만 와요. 시세는 1분 캐시라 순위가 1분 안에서는 조금 늦을 수 있어요.
+- 티어 화면의 "영웅 TOP 10" 칸("순위는 아직 서버에서 집계하지 않아요" 자리)에 이 목록을 넣으면 돼요.
+- 테스트용 더미 30명도 순위에 들어가요(2026-12-08 결정). 지금은 TOP 10이 대부분 더미예요.
 
 ## 12. 푸시 알림 (공격받았을 때)
 

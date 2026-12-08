@@ -300,9 +300,28 @@ async def test_tier_counts_cash_and_village(client, monkeypatch):
     body = (await client.get("/api/v1/tier/me", headers=ME)).json()
     assert (Decimal(body["cash"]), Decimal(body["village_value"]), Decimal(body["total_assets"])) == (0, 1000000, 1000000)
 
-    monkeypatch.setattr(game_routes, "TIERS", [("bronze", Decimal(0)), ("silver", Decimal(500000)), ("master", Decimal(10**12))])
+    monkeypatch.setattr(game_routes, "TIERS", [("bronze", Decimal(0)), ("silver", Decimal(500000)), ("gold", Decimal(10**12))])
     body = (await client.get("/api/v1/tier/me", headers=ME)).json()
-    assert (body["tier"], body["next_tier"], Decimal(body["next_tier_at"])) == ("silver", "master", 10**12)
-    monkeypatch.setattr(game_routes, "TIERS", [("bronze", Decimal(0)), ("master", Decimal(1))])
+    assert (body["tier"], body["next_tier"], Decimal(body["next_tier_at"])) == ("silver", "gold", 10**12)
+    assert [(step["tier"], step["floor"]) for step in body["ladder"]][-2:] == [("gold", "1000000000000"), ("master", None)]
+    monkeypatch.setattr(game_routes, "TIERS", [("bronze", Decimal(0)), ("diamond", Decimal(1))])
     body = (await client.get("/api/v1/tier/me", headers=ME)).json()
-    assert (body["tier"], body["next_tier"], body["next_tier_at"]) == ("master", None, None)
+    assert (body["tier"], body["next_tier"], body["next_tier_at"]) == ("diamond", "master", None)  # not a player, never ranked
+
+
+async def test_top_10_players_are_heroes(client):
+    from tests.test_friends import add_players
+
+    names = [f"p{i:02d}" for i in range(12)]
+    await add_players(*names)
+    for i, name in enumerate(names):
+        await give_cash(name, 1_000 * (i + 1))  # p11 richest
+    await seed_village("p00", [("999999", "미분석종목", 1, 50_000)])  # no live price: counted at cost, now first
+    await give_cash("not_a_player", 10**9)  # a debug id with no players row is not ranked
+
+    top = (await client.get("/api/v1/tier/top", headers=ME)).json()
+    assert top[:3] == [{"rank": 1, "nickname": "p00"}, {"rank": 2, "nickname": "p11"}, {"rank": 3, "nickname": "p10"}]
+    assert [row["nickname"] for row in top] == ["p00", *[f"p{i:02d}" for i in range(11, 2, -1)]]
+    assert (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p03"})).json()["tier"] == "master"
+    tenth_out = (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p02"})).json()
+    assert (tenth_out["tier"], tenth_out["next_tier"], tenth_out["next_tier_at"]) == ("bronze", "silver", "2000000")

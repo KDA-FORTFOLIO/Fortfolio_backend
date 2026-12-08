@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import current_user_id
 from app.db.models import (
-    Attack, AttackCardResult, AttackHoldingSnapshot, BrokenBuilding, CardHand, Order, Player, Portfolio,
+    Attack, AttackCardResult, AttackHoldingSnapshot, BrokenBuilding, CardHand, CashEntry, Order, Player, Portfolio,
     PortfolioHolding, PushSubscription, Stock,
 )
 from app.integrations.kiwoom.client import KST
@@ -26,6 +26,7 @@ from app.schemas.game import (
     CardView,
     PortfolioHoldingView,
     PortfolioView,
+    RankView,
     StressTestInput,
     TierView,
     VillageSummaryView,
@@ -61,8 +62,10 @@ TIERS = [
     ("gold", Decimal(5_000_000)),
     ("platinum", Decimal(10_000_000)),
     ("diamond", Decimal(30_000_000)),
-    ("master", Decimal(100_000_000)),
 ]
+# The top tier (영웅 in the app) is not a threshold: it is the top HERO_COUNT players by total assets (2026-12-08).
+HERO = "master"
+HERO_COUNT = 10
 
 
 def _portfolio_view(portfolio: Portfolio) -> PortfolioView:
@@ -238,21 +241,69 @@ async def get_portfolio(
     return await _with_sector_and_price(_portfolio_view(portfolio), db, request)
 
 
+async def _ranking(db: AsyncSession, request: Request) -> list[tuple[str, Decimal]]:
+    """Every player's total assets (cash + village valued like GET /portfolio/me), highest first, ties by nickname.
+
+    shortcut: values every player on each call, with one batched price request (cached for a minute);
+    keep a stored ranking if players ever reach the thousands.
+    """
+    totals = {nickname: Decimal(0) for nickname in await db.scalars(select(Player.nickname))}
+    for owner, amount in await db.execute(select(CashEntry.owner_id, func.sum(CashEntry.amount)).group_by(CashEntry.owner_id)):
+        if owner in totals:
+            totals[owner] += Decimal(amount)
+    rows = [
+        row
+        for row in await db.execute(
+            select(Portfolio.owner_id, PortfolioHolding.symbol, PortfolioHolding.quantity, PortfolioHolding.market_value)
+            .join(PortfolioHolding)
+        )
+        if row.owner_id in totals
+    ]
+    symbols = sorted({row.symbol for row in rows if row.symbol != tutorial.STOCK_SYMBOL})
+    prices = getattr(request.app.state, "prices", None)
+    quotes = (await prices.quotes(symbols))[0] if prices is not None and symbols else {}
+    rewarded = set(await db.scalars(select(CashEntry.owner_id).where(CashEntry.reason == "tutorial_reward")))
+    for owner, symbol, quantity, market_value in rows:
+        if symbol == tutorial.STOCK_SYMBOL:
+            totals[owner] += quantity * tutorial.stock_price({"tutorial_reward"} if owner in rewarded else set())
+        elif symbol in quotes:
+            totals[owner] += quantity * quotes[symbol].price
+        else:  # no live price: the buy cost, as on the village screen
+            totals[owner] += market_value
+    return sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+
+
 @router.get("/tier/me", response_model=TierView, tags=["tier"])
 async def my_tier(request: Request, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
-    """Tier from total assets: cash plus the village at live prices."""
+    """Tier from total assets (cash plus the village at live prices); the top 10 players are heroes."""
     portfolio = await _saved_portfolio(db, user_id)
     village = Decimal(0)
     if portfolio is not None:
         village = (await _village_now(portfolio, db, request)).current_total_value
     cash = await cash_balance(db, user_id)
     total = cash + village
+    ladder = [{"tier": name, "floor": floor} for name, floor in TIERS] + [{"tier": HERO, "floor": None}]
+    heroes = [nickname for nickname, _ in (await _ranking(db, request))[:HERO_COUNT]]
+    if user_id in heroes:
+        return TierView(
+            cash=cash, village_value=village, total_assets=total,
+            tier=HERO, next_tier=None, next_tier_at=None, ladder=ladder,
+        )
     reached = [index for index, (_, floor) in enumerate(TIERS) if total >= floor][-1]
-    following = TIERS[reached + 1] if reached + 1 < len(TIERS) else (None, None)
+    following = TIERS[reached + 1] if reached + 1 < len(TIERS) else (HERO, None)
     return TierView(
         cash=cash, village_value=village, total_assets=total,
-        tier=TIERS[reached][0], next_tier=following[0], next_tier_at=following[1],
+        tier=TIERS[reached][0], next_tier=following[0], next_tier_at=following[1], ladder=ladder,
     )
+
+
+@router.get("/tier/top", response_model=list[RankView], tags=["tier"])
+async def top_players(request: Request, _: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
+    """The heroes: the top 10 players on the whole server by total assets, rank and nickname only."""
+    return [
+        RankView(rank=rank, nickname=nickname)
+        for rank, (nickname, _) in enumerate((await _ranking(db, request))[:HERO_COUNT], start=1)
+    ]
 
 
 @router.get("/cards", response_model=list[CardView], tags=["cards"])

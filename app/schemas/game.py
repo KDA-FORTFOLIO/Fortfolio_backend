@@ -197,7 +197,19 @@ class VillageSummaryView(BaseModel):
     buildings: int
 
 
+# master is the app's 영웅: the top 10 players, not an amount.
 Tier = Literal["bronze", "silver", "gold", "platinum", "diamond", "master"]
+
+
+class TierStepView(BaseModel):
+    tier: Tier
+    # Total assets that reach this tier; null for master (top 10 instead).
+    floor: Decimal | None
+
+
+class RankView(BaseModel):
+    rank: int
+    nickname: str
 
 
 class TierView(BaseModel):
@@ -207,6 +219,8 @@ class TierView(BaseModel):
     # cash + village_value
     total_assets: Decimal
     tier: Tier
-    # null at master
+    # null at master. next_tier_at is null for master too: it takes a top-10 place, not an amount.
     next_tier: Tier | None
     next_tier_at: Decimal | None
+    # Every tier from the lowest, with its floor.
+    ladder: list[TierStepView]
