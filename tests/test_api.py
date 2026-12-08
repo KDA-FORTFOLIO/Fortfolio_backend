@@ -60,22 +60,35 @@ async def test_cards_come_from_bundle(client):
     assert (await client.get("/api/v1/cards/nope")).status_code == 404
 
 
+THREE = ["pandemic", "brexit_vote", "financial_crisis"]
+
+
+def attack_body(defender_id="defender", cards=THREE):
+    return {"defender_id": defender_id, "card_codes": list(cards)}
+
+
 async def test_attack_flow(client):
     await seed_village("defender")
-    await give_hand("attacker", "pandemic")
+    await give_hand("attacker", *THREE, "war_outbreak")
 
-    response = await client.post(
-        "/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=ATTACKER
-    )
+    response = await client.post("/api/v1/attacks", json=attack_body(), headers=ATTACKER)
     assert response.status_code == 201, response.text
     attack = response.json()
     assert attack["holdings"] == []
-    [result] = attack["card_results"]
-    assert result["card_code"] == "pandemic"
-    assert result["analysis_version"] == get_bundle().analysis_version
-    sources = {d["symbol"]: d["model_source"] for d in result["impact_details"]}
+    results = attack["card_results"]
+    assert [r["card_code"] for r in results] == THREE and [r["play_order"] for r in results] == [1, 2, 3]
+    assert all(r["analysis_version"] == get_bundle().analysis_version for r in results)
+    for result in results:
+        market = math.expm1(get_bundle().card(result["card_code"]).market_moves["ALL"])
+        assert float(result["market_return_pct"]) == pytest.approx(market, abs=1e-8)
+        assert result["star"] == (Decimal(result["weighted_return_pct"]) < Decimal(result["market_return_pct"]))
+    assert attack["stars"] == sum(r["star"] for r in results)
+    total = sum(Decimal(r["weighted_return_pct"]) for r in results)
+    assert Decimal(attack["weighted_return_pct"]) == total  # cards add up
+    assert Decimal(attack["destruction_pct"]) == min(Decimal(1), max(Decimal(0), -total))
+    sources = {d["symbol"]: d["model_source"] for d in results[0]["impact_details"]}
     assert sources == {"005930": "symbol", "003490": "symbol", "999999": "market"}
-    assert all(d["impact_pct"] > -1 for d in result["impact_details"])
+    assert all(d["impact_pct"] > -1 for d in results[0]["impact_details"])
 
     as_defender = await client.get(f"/api/v1/attacks/{attack['id']}", headers=DEFENDER)
     assert as_defender.status_code == 200
@@ -86,33 +99,35 @@ async def test_attack_flow(client):
 
 async def test_attack_rejections(client):
     await seed_village("defender")
-    await give_hand("attacker", "pandemic")
-    own = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=DEFENDER)
+    await give_hand("attacker", *THREE)
+    own = await client.post("/api/v1/attacks", json=attack_body(), headers=DEFENDER)
     assert own.status_code == 422
-    unknown = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "nope"}, headers=ATTACKER)
+    for cards in (THREE[:2], [*THREE, "war_outbreak"], ["pandemic", "pandemic", "brexit_vote"]):
+        assert (await client.post("/api/v1/attacks", json=attack_body(cards=cards), headers=ATTACKER)).status_code == 422
+    unknown = await client.post("/api/v1/attacks", json=attack_body(cards=["nope", *THREE[1:]]), headers=ATTACKER)
     assert unknown.status_code == 404
-    nobody = await client.post("/api/v1/attacks", json={"defender_id": "ghost", "card_code": "pandemic"}, headers=ATTACKER)
+    nobody = await client.post("/api/v1/attacks", json=attack_body("ghost"), headers=ATTACKER)
     assert nobody.status_code == 404
-    not_dealt = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "brexit_vote"}, headers=ATTACKER)
+    not_dealt = await client.post("/api/v1/attacks", json=attack_body(cards=["war_outbreak", *THREE[1:]]), headers=ATTACKER)
     assert not_dealt.status_code == 409
 
 
 async def test_hand_is_dealt_once_and_used_by_one_attack(client):
     await seed_village("defender")
     first = [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ATTACKER)).json()]
-    assert len(first) == len(set(first)) == 6
+    assert len(first) == len(set(first)) == 8
     assert all(get_bundle().card(code) for code in first)
     assert [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ATTACKER)).json()] == first
 
-    played = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": first[0]}, headers=ATTACKER)
+    played = await client.post("/api/v1/attacks", json=attack_body(cards=first[:3]), headers=ATTACKER)
     assert played.status_code == 201, played.text
-    again = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": first[1]}, headers=ATTACKER)
+    again = await client.post("/api/v1/attacks", json=attack_body(cards=first[3:6]), headers=ATTACKER)
     assert again.status_code == 409  # the hand was used up; ask for a new one
-    assert len((await client.get("/api/v1/hand/me", headers=ATTACKER)).json()) == 6
+    assert len((await client.get("/api/v1/hand/me", headers=ATTACKER)).json()) == 8
 
     await give_hand("attacker", "pandemic", "card_removed_from_bundle")
     redealt = [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ATTACKER)).json()]
-    assert len(redealt) == 6 and "card_removed_from_bundle" not in redealt
+    assert len(redealt) == 8 and "card_removed_from_bundle" not in redealt
 
 
 @pytest.mark.parametrize("env", ["local", "development"])

@@ -76,18 +76,32 @@ class TutorialAttackView(TutorialView):
     result: AttackCardResultView
 
 
+class QuestHoldingView(BaseModel):
+    symbol: str
+    name: str
+    weight: float
+
+
 class QuestView(BaseModel):
     code: str
     title: str
-    sector_code: str | None
-    mission: str
+    # 1-3; a star pays 30,000 / 50,000 / 100,000.
     chapter: int
-    # chapter x 100,000
-    reward: Decimal
-    completed: bool
-    completed_at: datetime | None
+    # KRICS sector the valley is about; null for a boss village.
+    sector_code: str | None
+    # The NPC village to attack.
+    holdings: list[QuestHoldingView]
+    star_reward: Decimal
+    # Best stars so far (0 = not cleared).
+    stars: int
 
 
-class QuestCompleteView(BaseModel):
+class QuestAttackView(BaseModel):
     quest: QuestView
+    # Stars of this attack and the cash paid for stars above the previous best.
+    stars: int
+    reward: Decimal
+    weighted_return_pct: Decimal
+    destruction_pct: Decimal
+    card_results: list[AttackCardResultView]
     cash_balance: Decimal

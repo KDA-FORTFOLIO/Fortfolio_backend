@@ -5,7 +5,7 @@ from pydantic import SecretStr
 
 from app.core.config import settings
 from app.services import push
-from tests.test_api import ATTACKER, DEFENDER, give_hand, seed_village
+from tests.test_api import ATTACKER, DEFENDER, THREE, attack_body, give_hand, seed_village
 
 pytestmark = pytest.mark.anyio
 
@@ -24,8 +24,8 @@ def sent(monkeypatch):
 
 
 async def attack(client):
-    await give_hand("attacker", "pandemic")
-    response = await client.post("/api/v1/attacks", json={"defender_id": "defender", "card_code": "pandemic"}, headers=ATTACKER)
+    await give_hand("attacker", *THREE)
+    response = await client.post("/api/v1/attacks", json=attack_body(), headers=ATTACKER)
     assert response.status_code == 201, response.text
     return response.json()
 

@@ -10,7 +10,9 @@ from app.db.session import get_db
 from app.integrations.kiwoom.client import KiwoomClient
 from app.main import app
 from app.prices import PriceService
-from tests.test_api import give_hand, seed_village
+from app.stress.bundle import get_bundle
+from app.services.economy import add_cash
+from tests.test_api import THREE, attack_body, give_hand, seed_village
 from tests.test_prices import SAMSUNG, kiwoom_transport
 
 pytestmark = pytest.mark.anyio
@@ -124,20 +126,72 @@ def test_average_price_and_realized_profit():
     assert village.holdings == []
 
 
-async def test_quests_pay_once(client):
+async def test_quest_stars_pay_by_chapter_once_per_star(client, monkeypatch):
     quests = (await client.get("/api/v1/quests", headers=ME)).json()
-    assert len(quests) == 9 and not any(q["completed"] for q in quests)
-    code = quests[0]["code"]
-    done = await client.post(f"/api/v1/quests/{code}/complete", headers=ME)
-    assert done.status_code == 201 and done.json()["quest"]["completed"] is True
-    assert Decimal(quests[0]["reward"]) == quests[0]["chapter"] * 100000
-    assert await cash(client) == Decimal(quests[0]["reward"])
-    assert (await client.post(f"/api/v1/quests/{code}/complete", headers=ME)).status_code == 409
-    assert await cash(client) == Decimal(quests[0]["reward"])
-    assert (await client.post("/api/v1/quests/nope/complete", headers=ME)).status_code == 404
+    assert [sum(q["chapter"] == k for q in quests) for k in (1, 2, 3)] == [5, 6, 4]  # the app's 15 valleys
+    assert {q["chapter"]: Decimal(q["star_reward"]) for q in quests} == {1: 30_000, 2: 50_000, 3: 100_000}
+    assert all(q["stars"] == 0 and q["holdings"] for q in quests)
+
+    async def attack(code, card_market_beats):
+        """Play stage `code`; the first `card_market_beats` cards hurt the village more than their market."""
+        played = iter([-1.0] * card_market_beats + [0.5] * (3 - card_market_beats))
+        monkeypatch.setattr(game_routes, "play_card", lambda *_: {"noise_scale": 1.0, "weighted_return_pct": next(played), "equal_weight_return_pct": 0.0, "impact_details": []})
+        await give_hand("me", *THREE)
+        response = await client.post(f"/api/v1/quests/{code}/attack", json={"card_codes": THREE}, headers=ME)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    two = await attack("stage_1", 2)
+    assert (two["stars"], Decimal(two["reward"]), two["quest"]["stars"]) == (2, 60_000, 2)
+    assert [r["star"] for r in two["card_results"]] == [True, True, False]
+    one = await attack("stage_1", 1)  # worse than the best: nothing
+    assert (one["stars"], Decimal(one["reward"]), one["quest"]["stars"]) == (1, 0, 2)
+    three = await attack("stage_1", 3)  # only the third star pays
+    assert (Decimal(three["reward"]), three["quest"]["stars"]) == (30_000, 3)
+    boss = await attack("stage_15", 1)  # chapter 3
+    assert Decimal(boss["reward"]) == 100_000
+    assert await cash(client) == 60_000 + 30_000 + 100_000
+    assert {q["code"]: q["stars"] for q in (await client.get("/api/v1/quests", headers=ME)).json()}["stage_1"] == 3
+
+    assert (await client.post("/api/v1/quests/stage_1/attack", json={"card_codes": THREE}, headers=ME)).status_code == 409  # hand used up
+    await give_hand("me", *THREE)
+    assert (await client.post("/api/v1/quests/nope/attack", json={"card_codes": THREE}, headers=ME)).status_code == 404
+    same = ["pandemic", "pandemic", "brexit_vote"]
+    assert (await client.post("/api/v1/quests/stage_1/attack", json={"card_codes": same}, headers=ME)).status_code == 422
 
 
-async def test_pvp_find_view_attack_and_record(client, monkeypatch):
+async def test_every_valley_village_is_modeled(client):
+    from app.api.routes.quests import quest_defs
+
+    stocks = get_bundle().stocks
+    for quest in quest_defs().values():
+        assert sum(h.weight for h in quest.holdings) == pytest.approx(1)
+        assert all(stocks[h.symbol] for h in quest.holdings), quest.code
+
+
+async def give_cash(owner_id: str, amount: int) -> None:
+    sessions = app.dependency_overrides[get_db]()
+    db = await anext(sessions)
+    add_cash(db, owner_id, Decimal(amount), "seed_grant")
+    await db.commit()
+    await sessions.aclose()
+
+
+def every_card_returns(weighted: float):
+    """A play_card stand-in: every card moves the village by `weighted`."""
+    def play(bundle, card, positions, seed):
+        return {"noise_scale": 1.0, "weighted_return_pct": weighted, "equal_weight_return_pct": weighted, "impact_details": []}
+    return play
+
+
+async def attack_rival(client):
+    await give_hand("me", *THREE)
+    response = await client.post("/api/v1/attacks", json=attack_body("rival"), headers=ME)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_pvp_find_view_attack_and_record(client):
     await seed_village("rival", [("003490", "대한항공", 10, 25000)])
     await client.post("/api/v1/tutorial/start", headers={"X-Debug-User-ID": "empty"})  # village with no buildings
 
@@ -146,37 +200,82 @@ async def test_pvp_find_view_attack_and_record(client, monkeypatch):
     assert (await client.get("/api/v1/villages/rival", headers=ME)).json()["holdings"][0]["name"] == "대한항공"
     assert (await client.get("/api/v1/villages/empty", headers=ME)).status_code == 404
 
-    monkeypatch.setattr(game_routes, "PVP_WIN_DAMAGE", Decimal("1"))  # every attack wins
-    await give_hand("me", "pandemic")
-    won = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
-    assert won["won"] is True and Decimal(won["reward"]) == game_routes.PVP_REWARD
-    assert await cash(client) == game_routes.PVP_REWARD
-
-    await give_hand("me", "pandemic")
-    again = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
-    assert again["won"] is True and Decimal(again["reward"]) == 0  # same village: no second reward
-    assert await cash(client) == game_routes.PVP_REWARD
-
-    sessions = app.dependency_overrides[get_db]()
-    db = await anext(sessions)
-    village = await db.scalar(select(Portfolio).where(Portfolio.owner_id == "rival").options(selectinload(Portfolio.holdings)))
-    village.holdings[0].quantity += 1  # the rival bought one more share
-    await db.commit()
-    await sessions.aclose()
-    await give_hand("me", "pandemic")
-    changed = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "pandemic"}, headers=ME)).json()
-    assert Decimal(changed["reward"]) == game_routes.PVP_REWARD
-    assert await cash(client) == 2 * game_routes.PVP_REWARD
-
-    monkeypatch.setattr(game_routes, "PVP_WIN_DAMAGE", Decimal("-1"))  # no attack can win
-    await give_hand("me", "brexit_vote")
-    lost = (await client.post("/api/v1/attacks", json={"defender_id": "rival", "card_code": "brexit_vote"}, headers=ME)).json()
-    assert lost["won"] is False and Decimal(lost["reward"]) == 0
-    assert await cash(client) == 2 * game_routes.PVP_REWARD
-
+    await give_cash("me", 1_000_000)
+    made = await attack_rival(client)
     received = (await client.get("/api/v1/attacks/received", headers=RIVAL)).json()
-    assert [(a["card_code"], a["won"]) for a in received] == [("brexit_vote", False), ("pandemic", True), ("pandemic", True), ("pandemic", True)]
+    assert [(a["id"], a["card_codes"], a["stars"]) for a in received] == [(made["id"], THREE, made["stars"])]
+    assert len(received[0]["card_names"]) == 3
     assert (await client.get("/api/v1/attacks/received", headers=ME)).json() == []
+
+
+async def test_stars_pay_the_attacker_and_cost_the_defender(client, prices, monkeypatch):
+    await seed_village("rival", [("005930", "삼성전자", 10, 70000)])  # live 71,900 x 10, no cash
+    await give_cash("me", 1_000_000)  # total assets 1,000,000
+
+    monkeypatch.setattr(game_routes, "play_card", every_card_returns(-1.0))  # every card beats its market: 3 stars
+    made = await attack_rival(client)
+    assert (made["stars"], Decimal(made["destruction_pct"])) == (3, 1)  # -300% shows as fully destroyed
+    assert Decimal(made["fee"]) == 1_000  # 0.1% of 1,000,000
+    assert (made["reward_stars"], Decimal(made["reward"])) == (3, 30_000)  # 1% a star
+    assert await cash(client) == 1_000_000 - 1_000 + 30_000
+    assert (made["loss_stars"], Decimal(made["loss"])) == (3, 7_190)  # 1/3% a star of 719,000
+
+    # The rival had no cash: one share was sold (71,900 - fee 10 - tax 143) and 7,190 taken from it.
+    assert await cash(client, RIVAL) == 71_900 - 10 - 143 - 7_190
+    [broken] = made["broken_buildings"]
+    assert (broken["attacker_id"], broken["symbol"], Decimal(broken["quantity"]), Decimal(broken["price"])) == ("me", "005930", 1, 71_900)
+    assert Decimal((await client.get("/api/v1/portfolio/me", headers=RIVAL)).json()["holdings"][0]["quantity"]) == 9
+    [sold] = (await client.get("/api/v1/orders/me", headers=RIVAL)).json()
+    assert (sold["side"], Decimal(sold["quantity"])) == ("sell", 1)
+
+    shown = (await client.get("/api/v1/broken-buildings/me", headers=RIVAL)).json()
+    assert [b["id"] for b in shown] == [broken["id"]] and shown[0]["attack_id"] == made["id"]
+    assert (await client.post(f"/api/v1/broken-buildings/{broken['id']}/dismiss", headers=ME)).status_code == 404
+    assert (await client.post(f"/api/v1/broken-buildings/{broken['id']}/dismiss", headers=RIVAL)).status_code == 204
+    assert (await client.get("/api/v1/broken-buildings/me", headers=RIVAL)).json() == []
+    [summary] = (await client.get("/api/v1/attacks/received", headers=RIVAL)).json()
+    assert (summary["stars"], Decimal(summary["loss"])) == (3, 7_190)
+
+    # Rival now holds cash, so the next loss comes from it and nothing is sold.
+    await attack_rival(client)
+    assert len((await client.get("/api/v1/orders/me", headers=RIVAL)).json()) == 1
+
+
+async def test_no_star_still_costs_the_fee(client, monkeypatch):
+    await seed_village("rival")
+    await give_cash("me", 1_000_000)
+    monkeypatch.setattr(game_routes, "play_card", every_card_returns(0.5))  # the village went up
+    made = await attack_rival(client)
+    assert (made["stars"], Decimal(made["destruction_pct"]), Decimal(made["reward"]), Decimal(made["loss"])) == (0, 0, 0, 0)
+    assert await cash(client) == 999_000
+
+
+async def test_attack_needs_cash_for_the_fee(client):
+    await seed_village("rival")
+    await seed_village("me", [("003490", "대한항공", 10, 25000)])  # assets but no cash
+    await give_hand("me", *THREE)
+    response = await client.post("/api/v1/attacks", json=attack_body("rival"), headers=ME)
+    assert response.status_code == 409
+    assert (await client.get("/api/v1/attacks/received", headers=RIVAL)).json() == []
+    assert [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ME)).json()] == THREE  # hand kept
+
+
+async def test_daily_caps(client, monkeypatch):
+    await seed_village("rival")
+    await give_cash("rival", 3_000_000)
+    await give_cash("me", 1_000_000)
+    monkeypatch.setattr(game_routes, "play_card", every_card_returns(-1.0))
+    monkeypatch.setattr(game_routes, "DAILY_REWARD_STARS", 4)
+    monkeypatch.setattr(game_routes, "DAILY_LOSS_STARS", 5)
+
+    first = await attack_rival(client)
+    assert (first["reward_stars"], first["loss_stars"]) == (3, 3)
+    second = await attack_rival(client)  # 1 reward star and 2 loss stars left today
+    assert (second["stars"], second["reward_stars"], second["loss_stars"]) == (3, 1, 2)
+    before = await cash(client), await cash(client, RIVAL)
+    free = await attack_rival(client)  # attacker at the cap: no fee, no reward, no loss
+    assert (free["stars"], Decimal(free["fee"]), free["reward_stars"], free["loss_stars"]) == (3, 0, 0, 0)
+    assert (await cash(client), await cash(client, RIVAL)) == before
 
 
 async def test_village_search_by_nickname(client):

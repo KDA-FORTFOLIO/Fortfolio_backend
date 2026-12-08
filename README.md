@@ -80,11 +80,11 @@ Players call `POST /api/v1/auth/enter` with a nickname and a 4-digit PIN: a new 
 
 Every table has row level security enabled with no policies. The API connects as the table owner and is unaffected, while Supabase's Data API (anon and authenticated keys) can read or write nothing. Keep it that way: the app talks to the database only through this API.
 
-## Game flow (MVP: one card out of six)
+## Game flow
 
 1. A new player runs the tutorial (`/api/v1/tutorial/*`) and starts the game with 1,200,000 game cash. `POST /api/v1/orders` then buys and sells at the live Kiwoom price; the village (`GET /api/v1/portfolio/me`) is the game portfolio, valued without cash. Orders are open at any hour, with Korean commission (0.015%) and sell tax (0.20%). Cash is the sum of `cash_ledger` rows, and orders are the only way to change a village. `GET /api/v1/stocks` searches the stock master by market cap, refreshed daily from Kiwoom, and `GET /api/v1/charts/{symbol}` returns minute or day candles. The full API contract is in `docs/FRONTEND_GUIDE.md`.
-2. `GET /api/v1/cards` lists the six cards with their factor shocks, baseline period, causal chain and commentary.
-3. `POST /api/v1/attacks` with `{"defender_id", "card_code"}` plays one card against the defender's saved portfolio. Each holding (building) gets
+2. `GET /api/v1/cards` lists the cards; `GET /api/v1/hand/me` deals eight of them to the player.
+3. `POST /api/v1/attacks` with `{"defender_id", "card_codes": [three of the hand]}` plays three cards against the defender's saved portfolio. Each holding (building) gets
 
    `impact = exp(beta · shock + noise + layer3) − 1`
 
@@ -95,7 +95,7 @@ Every table has row level security enabled with no policies. The API connects as
 
    The result stores the card code, analysis version, random seed and noise scale, so it can be replayed. Both the holding-weighted and the equal-weight portfolio impact are stored because the team has not chosen one yet. Each building also gets the factor contributions and a reason line naming its largest factor.
 4. `GET /api/v1/attacks/{attack_id}` returns the saved record to either participant; the defender also receives the holdings snapshot.
-5. A win pays the attacker once per village state: attacking the same unchanged village again wins no reward. `GET /api/v1/tier/me` ranks a player bronze to master by cash plus village value.
+5. Each card that hurts the village more than the card's market average is a star: the attacker pays a 0.1% fee and earns 1% of their total assets a star, the defender loses 1/3% a star (selling shares when cash is short), with daily caps. The rules are in `app/api/routes/game.py` and `docs/FRONTEND_GUIDE.md` 4-1. `GET /api/v1/tier/me` ranks a player bronze to master by cash plus village value.
 
 Holdings without a model in the bundle use a sector proxy, then a market proxy; if neither is published they take no damage and are marked `unmodeled`.
 

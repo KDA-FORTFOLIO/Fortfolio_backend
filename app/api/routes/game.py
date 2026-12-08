@@ -1,7 +1,8 @@
 import math
 import secrets
-from decimal import Decimal
-from uuid import UUID
+from datetime import datetime, timezone
+from decimal import ROUND_DOWN, Decimal
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
@@ -11,14 +12,17 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import current_user_id
 from app.db.models import (
-    Attack, AttackCardResult, AttackHoldingSnapshot, CardHand, Portfolio, PortfolioHolding, PushSubscription, Stock,
+    Attack, AttackCardResult, AttackHoldingSnapshot, BrokenBuilding, CardHand, Order, Portfolio, PortfolioHolding,
+    PushSubscription, Stock,
 )
+from app.integrations.kiwoom.client import KST
 from app.db.session import get_db
 from app.schemas.game import (
     AttackCardResultView,
     AttackInput,
     AttackSummaryView,
     AttackView,
+    BrokenBuildingView,
     CardView,
     PortfolioHoldingView,
     PortfolioView,
@@ -27,19 +31,28 @@ from app.schemas.game import (
     VillageSummaryView,
 )
 from app.services import push, tutorial
-from app.services.economy import add_cash, cash_balance, cash_reasons
+from app.services.economy import (
+    FEE_RATE, SELL_TAX_RATE, add_cash, cash_balance, cash_reasons, lock_village, remove_shares, spend, trade_costs,
+)
 from app.stress.bundle import Bundle, Card, get_bundle
 from app.stress.engine import Position, play_card
 
 router = APIRouter()
 
-# shortcut: provisional PvP rule until the team decides (기획서 7장): a win is village damage
-# of 10% or more on the weighted average, paid a flat 50,000.
-PVP_WIN_DAMAGE = Decimal("-0.10")
-PVP_REWARD = Decimal("50000")
-# shortcut: uniform draw from the published cards (the pool already has more weak than strong);
-# balance by strength once the team fixes the tier cut-offs.
-HAND_SIZE = 6
+# PvP (2026-12-08): an attack plays 3 of the 8 dealt cards. Total assets = cash + village at live prices.
+# The attacker pays ATTACK_FEE of their total assets; each card that hurts the village more than the
+# card's market average is a star, worth STAR_REWARD of the attacker's total assets and 1/STAR_LOSS_DIVISOR of
+# the defender's. Each side has a daily cap in stars (KST day); an attacker at the cap attacks for free and
+# for nothing, and the defender loses nothing.
+ATTACK_CARDS = 3
+ATTACK_FEE = Decimal("0.001")  # 0.1 % (2026-12-08)
+STAR_REWARD = Decimal("0.01")
+STAR_LOSS_DIVISOR = 300  # a star costs 1/300 (1/3 %); divided last so the won amount is exact
+DAILY_REWARD_STARS = 30  # 30 % a day
+DAILY_LOSS_STARS = 30  # 10 % a day
+# shortcut: uniform draw from the published cards; the team is still deciding how to pick the 8
+# (cards that hit the target village hard and cards that miss it).
+HAND_SIZE = 8
 
 # shortcut: placeholder thresholds (total assets in won, cash included) until the team picks them.
 TIERS = [
@@ -72,6 +85,10 @@ def _portfolio_view(portfolio: Portfolio) -> PortfolioView:
         total_value=total,
         holdings=holdings,
     )
+
+
+async def _village_now(portfolio: Portfolio, db: AsyncSession, request: Request) -> PortfolioView:
+    return await _with_sector_and_price(_portfolio_view(portfolio), db, request)
 
 
 async def _with_sector_and_price(view: PortfolioView, db: AsyncSession, request: Request) -> PortfolioView:
@@ -167,6 +184,8 @@ def _attack_view(attack: Attack, include_holdings: bool = False) -> AttackView:
             "weighted_return_pct": result.weighted_return_pct,
             "equal_weight_return_pct": result.equal_weight_return_pct,
             "impact_details": result.impact_details,
+            "market_return_pct": result.market_return_pct,
+            "star": result.star,
         }
         for result in sorted(attack.card_results, key=lambda item: item.play_order)
     ]
@@ -193,9 +212,15 @@ def _attack_view(attack: Attack, include_holdings: bool = False) -> AttackView:
         base_value=attack.base_value,
         weighted_return_pct=attack.weighted_return_pct,
         equal_weight_return_pct=attack.equal_weight_return_pct,
-        won=attack.won,
+        destruction_pct=destruction(attack.weighted_return_pct),
+        stars=attack.stars,
+        fee=attack.fee,
+        reward_stars=attack.reward_stars,
         reward=attack.reward,
+        loss_stars=attack.loss_stars,
+        loss=attack.loss,
         card_results=results,
+        broken_buildings=attack.broken_buildings,
         holdings=holdings,
     )
 
@@ -219,7 +244,7 @@ async def my_tier(request: Request, user_id: str = Depends(current_user_id), db:
     portfolio = await _saved_portfolio(db, user_id)
     village = Decimal(0)
     if portfolio is not None:
-        village = (await _with_sector_and_price(_portfolio_view(portfolio), db, request)).current_total_value
+        village = (await _village_now(portfolio, db, request)).current_total_value
     cash = await cash_balance(db, user_id)
     total = cash + village
     reached = [index for index, (_, floor) in enumerate(TIERS) if total >= floor][-1]
@@ -262,25 +287,6 @@ async def get_card(card_code: str, bundle: Bundle = Depends(get_bundle)):
     return _card_view(bundle, _card_or_404(bundle, card_code))
 
 
-def _composition(holdings) -> dict[str, Decimal]:
-    return {item.symbol: item.quantity for item in holdings}
-
-
-async def _already_paid(db: AsyncSession, attacker_id: str, village: Portfolio) -> bool:
-    """True when this attacker's last paid win on this village saw the same buildings (symbol and quantity).
-
-    shortcut: two wins sent at the same moment can both be paid; lock if that gets abused.
-    """
-    last_paid = await db.scalar(
-        select(Attack)
-        .where(Attack.attacker_id == attacker_id, Attack.defender_id == village.owner_id, Attack.reward > 0)
-        .order_by(Attack.attacked_at.desc())
-        .limit(1)
-        .options(selectinload(Attack.holdings))
-    )
-    return last_paid is not None and _composition(last_paid.holdings) == _composition(village.holdings)
-
-
 @router.post("/stress-test", response_model=AttackCardResultView, tags=["cards"])
 async def stress_test(
     payload: StressTestInput,
@@ -306,44 +312,137 @@ async def stress_test(
     )
 
 
+async def take_hand(db: AsyncSession, bundle: Bundle, owner_id: str, codes: list[str]) -> tuple[CardHand, list[Card]]:
+    """The player's hand, locked, and the chosen cards; 404 for an unknown card, 409 for one not in the hand."""
+    cards = [_card_or_404(bundle, code) for code in codes]
+    # Locked so two attacks sent at once cannot both use the same hand.
+    hand = await db.scalar(select(CardHand).where(CardHand.owner_id == owner_id).with_for_update())
+    if hand is None or any(card.code not in hand.card_codes for card in cards):
+        raise HTTPException(status_code=409, detail="Cards are not in your hand; get it from GET /hand/me")
+    return hand, cards
+
+
+def play_cards(bundle: Bundle, cards: list[Card], positions: list[Position]) -> list[dict]:
+    """Each card on the same village; a star when the village falls further than the card's market average."""
+    results = []
+    for order, card in enumerate(cards, start=1):
+        seed = secrets.randbits(63)
+        outcome = play_card(bundle, card, positions, seed)
+        weighted = _pct(outcome["weighted_return_pct"])
+        market = _pct(math.expm1(card.market_moves["ALL"]))
+        results.append(
+            {
+                "card_code": card.code,
+                "card_name": card.name,
+                "analysis_version": bundle.analysis_version,
+                "play_order": order,
+                "seed": seed,
+                "noise_scale": outcome["noise_scale"],
+                "weighted_return_pct": weighted,
+                "equal_weight_return_pct": _pct(outcome["equal_weight_return_pct"]),
+                "market_return_pct": market,
+                "star": weighted < market,
+                "impact_details": outcome["impact_details"],
+            }
+        )
+    return results
+
+
+def destruction(weighted_return_pct: Decimal) -> Decimal:
+    return min(Decimal(1), max(Decimal(0), -weighted_return_pct))
+
+
+def _won(value: Decimal) -> Decimal:
+    return value.quantize(Decimal(1), ROUND_DOWN)
+
+
+async def _stars_today(db: AsyncSession, column, who, owner_id: str) -> int:
+    """Stars already counted toward this player's daily cap since midnight KST."""
+    midnight = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    return await db.scalar(
+        select(func.coalesce(func.sum(column), 0)).where(who == owner_id, Attack.attacked_at >= midnight)
+    )
+
+
+async def _take_loss(db: AsyncSession, attack: Attack, village: Portfolio, view: PortfolioView) -> Decimal:
+    """Take attack.loss from the defender's cash. When cash is short, sell the fewest shares of random
+    buildings at the live price (fee and tax as in a normal sell) and mark them broken. Returns what was taken.
+    """
+    owner_id = village.owner_id
+    shortfall = attack.loss - await cash_balance(db, owner_id)
+    prices = {
+        item.symbol: item.current_price
+        for item in view.holdings
+        if item.current_price and item.symbol != tutorial.STOCK_SYMBOL  # never sell the tutorial stock away
+    }
+    symbols = list(prices)
+    secrets.SystemRandom().shuffle(symbols)
+    for symbol in symbols:
+        if shortfall <= 0:
+            break
+        holding = next(item for item in village.holdings if item.symbol == symbol)
+        price = prices[symbol]
+        quantity = min(holding.quantity, Decimal(math.ceil(shortfall / (price * (1 - FEE_RATE - SELL_TAX_RATE)))))
+        amount = price * quantity
+        fee, tax = trade_costs("sell", amount)
+        order = Order(
+            owner_id=owner_id, symbol=symbol, name=holding.name, side="sell",
+            quantity=quantity, price=price, amount=amount, fee=fee, tax=tax,
+        )
+        order.realized_pnl = remove_shares(village, symbol, quantity, price) - fee - tax
+        db.add(order)
+        await db.flush()
+        add_cash(db, owner_id, amount - fee - tax, "forced_sell", str(order.id))
+        db.add(
+            BrokenBuilding(
+                attack_id=attack.id, owner_id=owner_id, attacker_id=attack.attacker_id, symbol=symbol,
+                name=holding.name, quantity=quantity, price=price,
+            )
+        )
+        shortfall -= amount - fee - tax
+    taken = min(attack.loss, await cash_balance(db, owner_id))
+    if taken > 0:
+        add_cash(db, owner_id, -taken, "attack_loss", str(attack.id))
+    return taken
+
+
 @router.post("/attacks", response_model=AttackView, status_code=201, tags=["attacks"])
 async def create_attack(
     payload: AttackInput,
+    request: Request,
     background: BackgroundTasks,
     attacker_id: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
     bundle: Bundle = Depends(get_bundle),
 ):
-    """Play one card against the defender's saved portfolio (MVP: one card per attack)."""
+    """Play three cards from my hand against the defender's village (rules at the top of this file)."""
     if payload.defender_id == attacker_id:
         raise HTTPException(status_code=422, detail="You cannot attack your own village")
-    card = _card_or_404(bundle, payload.card_code)
-    # Locked so two attacks sent at once cannot both use the same hand.
-    hand = await db.scalar(select(CardHand).where(CardHand.owner_id == attacker_id).with_for_update())
-    if hand is None or card.code not in hand.card_codes:
-        raise HTTPException(status_code=409, detail="Card is not in your hand; get it from GET /hand/me")
-
-    portfolio = await _saved_portfolio(db, payload.defender_id)
-    if portfolio is None or not portfolio.holdings:
+    hand, cards = await take_hand(db, bundle, attacker_id, payload.card_codes)
+    if await _saved_portfolio(db, payload.defender_id) is None:
         raise HTTPException(status_code=404, detail="Target's saved village was not found")
+
+    # Both villages locked, in name order so A attacking B while B attacks A cannot deadlock.
+    villages = {owner: await lock_village(db, owner) for owner in sorted([attacker_id, payload.defender_id])}
+    portfolio = villages[payload.defender_id]
     base_value = sum((holding.market_value for holding in portfolio.holdings), Decimal("0"))
-    if base_value <= 0:
-        raise HTTPException(status_code=409, detail="Target portfolio value must be positive")
+    if not portfolio.holdings or base_value <= 0:
+        raise HTTPException(status_code=404, detail="Target's saved village was not found")
+    attacker_assets = await cash_balance(db, attacker_id) + (
+        await _village_now(villages[attacker_id], db, request)
+    ).current_total_value
+    defender_view = await _village_now(portfolio, db, request)
+    defender_assets = await cash_balance(db, payload.defender_id) + defender_view.current_total_value
 
-    seed = secrets.randbits(63)
-    outcome = play_card(bundle, card, _positions(portfolio.holdings, base_value), seed)
-    won = _pct(outcome["weighted_return_pct"]) <= PVP_WIN_DAMAGE
-    paid = won and not await _already_paid(db, attacker_id, portfolio)
-
+    reward_left = DAILY_REWARD_STARS - await _stars_today(db, Attack.reward_stars, Attack.attacker_id, attacker_id)
+    paying = reward_left > 0  # at the cap: a free attack that moves no money
     attack = Attack(
+        id=uuid4(),
         attacker_id=attacker_id,
         defender_id=payload.defender_id,
         portfolio_synced_at=portfolio.synced_at,
         base_value=base_value,
-        weighted_return_pct=_pct(outcome["weighted_return_pct"]),
-        equal_weight_return_pct=_pct(outcome["equal_weight_return_pct"]),
-        won=won,
-        reward=PVP_REWARD if paid else Decimal("0"),
+        fee=_won(attacker_assets * ATTACK_FEE) if paying else Decimal(0),
         holdings=[
             AttackHoldingSnapshot(
                 symbol=holding.symbol,
@@ -356,25 +455,33 @@ async def create_attack(
             )
             for holding in portfolio.holdings
         ],
-        card_results=[
-            AttackCardResult(
-                card_code=card.code,
-                card_name=card.name,
-                analysis_version=bundle.analysis_version,
-                play_order=1,
-                seed=seed,
-                noise_scale=outcome["noise_scale"],
-                weighted_return_pct=_pct(outcome["weighted_return_pct"]),
-                equal_weight_return_pct=_pct(outcome["equal_weight_return_pct"]),
-                impact_details=outcome["impact_details"],
-            )
-        ],
     )
+    if attack.fee > 0:
+        await spend(db, attacker_id, attack.fee, "attack_fee", str(attack.id))
+
+    for result in play_cards(bundle, cards, _positions(portfolio.holdings, base_value)):
+        attack.card_results.append(AttackCardResult(**result))
+    attack.weighted_return_pct = sum((result.weighted_return_pct for result in attack.card_results), Decimal(0))
+    attack.equal_weight_return_pct = sum(
+        (result.equal_weight_return_pct for result in attack.card_results), Decimal(0)
+    )
+    attack.stars = sum(result.star for result in attack.card_results)
+
+    if paying:
+        attack.reward_stars = min(attack.stars, reward_left)
+        attack.reward = _won(attacker_assets * STAR_REWARD * attack.reward_stars)
+        loss_left = DAILY_LOSS_STARS - await _stars_today(
+            db, Attack.loss_stars, Attack.defender_id, payload.defender_id
+        )
+        attack.loss_stars = max(0, min(attack.stars, loss_left))
+        attack.loss = _won(defender_assets * attack.loss_stars / STAR_LOSS_DIVISOR)
     db.add(attack)
     await db.delete(hand)  # one attack per hand; GET /hand/me deals the next one
     await db.flush()
-    if paid:
-        add_cash(db, attacker_id, PVP_REWARD, "attack_reward", str(attack.id))
+    if attack.reward > 0:
+        add_cash(db, attacker_id, attack.reward, "attack_reward", str(attack.id))
+    if attack.loss > 0:
+        attack.loss = await _take_loss(db, attack, portfolio, defender_view)
     await db.commit()
 
     device = await db.get(PushSubscription, payload.defender_id)
@@ -384,7 +491,7 @@ async def create_attack(
             {"endpoint": device.endpoint, "keys": {"p256dh": device.p256dh, "auth": device.auth}},
             {
                 "title": "마을이 공격받았어요",
-                "body": f"{attacker_id}님이 {card.name} 카드로 공격했어요",
+                "body": f"{attacker_id}님이 {', '.join(card.name for card in cards)} 카드로 공격했어요",
                 "attack_id": str(attack.id),
             },
         )
@@ -392,7 +499,10 @@ async def create_attack(
     attack = await db.scalar(
         select(Attack)
         .where(Attack.id == attack.id)
-        .options(selectinload(Attack.card_results), selectinload(Attack.holdings))
+        .options(
+            selectinload(Attack.card_results), selectinload(Attack.holdings), selectinload(Attack.broken_buildings)
+        )
+        .execution_options(populate_existing=True)
     )
     return _attack_view(attack)
 
@@ -413,13 +523,40 @@ async def received_attacks(user_id: str = Depends(current_user_id), db: AsyncSes
             attacker_id=attack.attacker_id,
             defender_id=attack.defender_id,
             attacked_at=attack.attacked_at,
-            card_code=attack.card_results[0].card_code,
-            card_name=attack.card_results[0].card_name,
+            card_codes=[result.card_code for result in attack.card_results],
+            card_names=[result.card_name for result in attack.card_results],
             weighted_return_pct=attack.weighted_return_pct,
-            won=attack.won,
+            destruction_pct=destruction(attack.weighted_return_pct),
+            stars=attack.stars,
+            loss=attack.loss,
         )
         for attack in attacks
     ]
+
+
+@router.get("/broken-buildings/me", response_model=list[BrokenBuildingView], tags=["attacks"])
+async def my_broken_buildings(user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
+    """Buildings sold off my village by attacks that I have not dismissed yet, newest first."""
+    return list(
+        await db.scalars(
+            select(BrokenBuilding)
+            .where(BrokenBuilding.owner_id == user_id, BrokenBuilding.dismissed_at.is_(None))
+            .order_by(BrokenBuilding.created_at.desc())
+        )
+    )
+
+
+@router.post("/broken-buildings/{building_id}/dismiss", status_code=204, tags=["attacks"])
+async def dismiss_broken_building(
+    building_id: UUID, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)
+):
+    """The owner has seen it (closed it or pressed revenge): stop showing it."""
+    building = await db.get(BrokenBuilding, building_id)
+    if building is None or building.owner_id != user_id:
+        raise HTTPException(status_code=404, detail="Broken building not found")
+    if building.dismissed_at is None:
+        building.dismissed_at = datetime.now(timezone.utc)
+        await db.commit()
 
 
 @router.get("/villages", response_model=list[VillageSummaryView], tags=["villages"])
@@ -472,7 +609,9 @@ async def get_attack(
     attack = await db.scalar(
         select(Attack)
         .where(Attack.id == attack_id)
-        .options(selectinload(Attack.card_results), selectinload(Attack.holdings))
+        .options(
+            selectinload(Attack.card_results), selectinload(Attack.holdings), selectinload(Attack.broken_buildings)
+        )
     )
     if attack is None:
         raise HTTPException(status_code=404, detail="Attack not found")

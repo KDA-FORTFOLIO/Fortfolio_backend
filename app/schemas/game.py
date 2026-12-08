@@ -1,9 +1,9 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class HoldingInput(BaseModel):
@@ -98,7 +98,15 @@ class CardView(BaseModel):
 
 class AttackInput(BaseModel):
     defender_id: str = Field(min_length=1, max_length=128)
-    card_code: str = Field(min_length=1, max_length=80)
+    # Three different cards from my hand, played in this order.
+    card_codes: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(min_length=3, max_length=3)
+
+    @field_validator("card_codes")
+    @classmethod
+    def different_cards(cls, codes: list[str]) -> list[str]:
+        if len(set(codes)) != len(codes):
+            raise ValueError("pick three different cards")
+        return codes
 
 
 class StressHoldingInput(BaseModel):
@@ -123,6 +131,24 @@ class AttackCardResultView(BaseModel):
     weighted_return_pct: Decimal
     equal_weight_return_pct: Decimal
     impact_details: list[dict]
+    # PvP only: the card's market return (average stock) and whether the village fell further (a star).
+    market_return_pct: Decimal | None = None
+    star: bool | None = None
+
+
+class BrokenBuildingView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    attack_id: UUID
+    # Who broke it, for the revenge button (POST /attacks with defender_id = attacker_id).
+    attacker_id: str
+    symbol: str
+    name: str
+    # Shares sold off and the price they were sold at.
+    quantity: Decimal
+    price: Decimal
+    created_at: datetime
 
 
 class AttackView(BaseModel):
@@ -132,12 +158,22 @@ class AttackView(BaseModel):
     attacked_at: datetime
     portfolio_synced_at: datetime
     base_value: Decimal
+    # Sums of the three cards' village returns.
     weighted_return_pct: Decimal
     equal_weight_return_pct: Decimal
-    # Win and game cash paid to the attacker (provisional rule, see app/api/routes/game.py).
-    won: bool
+    # How destroyed the village looks: -weighted_return_pct, kept between 0 and 1.
+    destruction_pct: Decimal
+    stars: int
+    # Attacker: the fee paid, and the stars and cash the daily cap let through.
+    fee: Decimal
+    reward_stars: int
     reward: Decimal
+    # Defender: the stars and cash the defender's daily cap let through.
+    loss_stars: int
+    loss: Decimal
     card_results: list[AttackCardResultView]
+    # Shares sold off the defender's village because their cash did not cover the loss.
+    broken_buildings: list[BrokenBuildingView] = Field(default_factory=list)
     holdings: list[PortfolioHoldingView] = Field(default_factory=list)
 
 
@@ -146,10 +182,12 @@ class AttackSummaryView(BaseModel):
     attacker_id: str
     defender_id: str
     attacked_at: datetime
-    card_code: str
-    card_name: str
+    card_codes: list[str]
+    card_names: list[str]
     weighted_return_pct: Decimal
-    won: bool
+    destruction_pct: Decimal
+    stars: int
+    loss: Decimal
 
 
 class VillageSummaryView(BaseModel):

@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -18,8 +18,8 @@ class CashEntry(Base):
     owner_id: Mapped[str] = mapped_column(String(128), index=True)
     # Signed: + money in, - money out.
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 8))
-    # tutorial_grant, tutorial_buy, tutorial_reward, tutorial_sell, buy, sell, attack_reward, quest_reward,
-    # seed_grant (dummy players, app/seed_dummies.py)
+    # tutorial_grant, tutorial_buy, tutorial_reward, tutorial_sell, buy, sell, attack_fee, attack_reward,
+    # attack_loss, forced_sell (shares sold to pay an attack loss), quest_reward, seed_grant (dummy players, app/seed_dummies.py)
     reason: Mapped[str] = mapped_column(String(32), index=True)
     # What caused it: an order id, attack id, quest code or card code.
     ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -48,7 +48,7 @@ class Order(Base):
 
 
 class QuestProgress(Base):
-    """A finished quest. Quest definitions live in app/data/quests.json."""
+    """A player's best result on a quest (a learning-mode valley). Definitions live in app/data/quests.json."""
 
     __tablename__ = "quest_progress"
     __table_args__ = (UniqueConstraint("owner_id", "quest_code"),)
@@ -56,4 +56,7 @@ class QuestProgress(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     owner_id: Mapped[str] = mapped_column(String(128), index=True)
     quest_code: Mapped[str] = mapped_column(String(80))
+    # Best stars so far (0-3); rewards are paid only for stars above it.
+    stars: Mapped[int] = mapped_column(Integer, default=0)
+    # When the best stars were reached.
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

@@ -1,65 +1,362 @@
 [
   {
-    "code": "sector_10",
-    "title": "에너지화학 위기 학습",
-    "sector_code": "10",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
-  },
-  {
-    "code": "sector_20",
-    "title": "소재 위기 학습",
-    "sector_code": "20",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
-  },
-  {
-    "code": "sector_30",
-    "title": "산업재 위기 학습",
-    "sector_code": "30",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
-  },
-  {
-    "code": "sector_40",
-    "title": "모빌리티 위기 학습",
-    "sector_code": "40",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
-  },
-  {
-    "code": "sector_50",
-    "title": "정보기술 위기 학습",
+    "code": "stage_1",
+    "title": "반도체 골짜기",
+    "chapter": 1,
     "sector_code": "50",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
+    "holdings": [
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.5
+      },
+      {
+        "symbol": "000660",
+        "name": "SK하이닉스",
+        "weight": 0.35
+      },
+      {
+        "symbol": "105560",
+        "name": "KB금융",
+        "weight": 0.15
+      }
+    ]
   },
   {
-    "code": "sector_60",
-    "title": "금융 및 부동산 위기 학습",
+    "code": "stage_2",
+    "title": "화학 항구",
+    "chapter": 1,
+    "sector_code": "10",
+    "holdings": [
+      {
+        "symbol": "051910",
+        "name": "LG화학",
+        "weight": 0.45
+      },
+      {
+        "symbol": "011170",
+        "name": "롯데케미칼",
+        "weight": 0.4
+      },
+      {
+        "symbol": "055550",
+        "name": "신한지주",
+        "weight": 0.15
+      }
+    ]
+  },
+  {
+    "code": "stage_3",
+    "title": "바퀴 언덕",
+    "chapter": 1,
+    "sector_code": "40",
+    "holdings": [
+      {
+        "symbol": "005380",
+        "name": "현대차",
+        "weight": 0.5
+      },
+      {
+        "symbol": "000270",
+        "name": "기아",
+        "weight": 0.35
+      },
+      {
+        "symbol": "035420",
+        "name": "NAVER",
+        "weight": 0.15
+      }
+    ]
+  },
+  {
+    "code": "stage_4",
+    "title": "금고 광장",
+    "chapter": 1,
     "sector_code": "60",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
+    "holdings": [
+      {
+        "symbol": "105560",
+        "name": "KB금융",
+        "weight": 0.45
+      },
+      {
+        "symbol": "055550",
+        "name": "신한지주",
+        "weight": 0.4
+      },
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.15
+      }
+    ]
   },
   {
-    "code": "sector_70",
-    "title": "소비재 위기 학습",
+    "code": "stage_5",
+    "title": "네 갈래 요새",
+    "chapter": 1,
+    "sector_code": null,
+    "holdings": [
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.4
+      },
+      {
+        "symbol": "051910",
+        "name": "LG화학",
+        "weight": 0.25
+      },
+      {
+        "symbol": "005380",
+        "name": "현대차",
+        "weight": 0.2
+      },
+      {
+        "symbol": "105560",
+        "name": "KB금융",
+        "weight": 0.15
+      }
+    ]
+  },
+  {
+    "code": "stage_6",
+    "title": "상점 거리",
+    "chapter": 2,
     "sector_code": "70",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
+    "holdings": [
+      {
+        "symbol": "090430",
+        "name": "아모레퍼시픽",
+        "weight": 0.45
+      },
+      {
+        "symbol": "008770",
+        "name": "호텔신라",
+        "weight": 0.4
+      },
+      {
+        "symbol": "068270",
+        "name": "셀트리온",
+        "weight": 0.15
+      }
+    ]
   },
   {
-    "code": "sector_80",
-    "title": "헬스케어 위기 학습",
+    "code": "stage_7",
+    "title": "약초 마을",
+    "chapter": 2,
     "sector_code": "80",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
+    "holdings": [
+      {
+        "symbol": "068270",
+        "name": "셀트리온",
+        "weight": 0.5
+      },
+      {
+        "symbol": "000100",
+        "name": "유한양행",
+        "weight": 0.35
+      },
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.15
+      }
+    ]
   },
   {
-    "code": "sector_90",
-    "title": "미디어·콘텐츠 위기 학습",
+    "code": "stage_8",
+    "title": "쇳물 마을",
+    "chapter": 2,
+    "sector_code": "20",
+    "holdings": [
+      {
+        "symbol": "005490",
+        "name": "POSCO홀딩스",
+        "weight": 0.45
+      },
+      {
+        "symbol": "010130",
+        "name": "고려아연",
+        "weight": 0.4
+      },
+      {
+        "symbol": "035720",
+        "name": "카카오",
+        "weight": 0.15
+      }
+    ]
+  },
+  {
+    "code": "stage_9",
+    "title": "방송탑 마을",
+    "chapter": 2,
     "sector_code": "90",
-    "mission": "미정: 프론트에서 미션을 정하면 바꿔요",
-    "chapter": 1
+    "holdings": [
+      {
+        "symbol": "035420",
+        "name": "NAVER",
+        "weight": 0.5
+      },
+      {
+        "symbol": "035720",
+        "name": "카카오",
+        "weight": 0.35
+      },
+      {
+        "symbol": "055550",
+        "name": "신한지주",
+        "weight": 0.15
+      }
+    ]
+  },
+  {
+    "code": "stage_10",
+    "title": "조선소 포구",
+    "chapter": 2,
+    "sector_code": "30",
+    "holdings": [
+      {
+        "symbol": "329180",
+        "name": "HD현대중공업",
+        "weight": 0.5
+      },
+      {
+        "symbol": "012450",
+        "name": "한화에어로스페이스",
+        "weight": 0.35
+      },
+      {
+        "symbol": "105560",
+        "name": "KB금융",
+        "weight": 0.15
+      }
+    ]
+  },
+  {
+    "code": "stage_11",
+    "title": "무역 성",
+    "chapter": 2,
+    "sector_code": null,
+    "holdings": [
+      {
+        "symbol": "005490",
+        "name": "POSCO홀딩스",
+        "weight": 0.45
+      },
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.25
+      },
+      {
+        "symbol": "090430",
+        "name": "아모레퍼시픽",
+        "weight": 0.2
+      },
+      {
+        "symbol": "005380",
+        "name": "현대차",
+        "weight": 0.1
+      }
+    ]
+  },
+  {
+    "code": "stage_12",
+    "title": "쌍둥이 마을",
+    "chapter": 3,
+    "sector_code": "50",
+    "holdings": [
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.4
+      },
+      {
+        "symbol": "000660",
+        "name": "SK하이닉스",
+        "weight": 0.35
+      },
+      {
+        "symbol": "009150",
+        "name": "삼성전기",
+        "weight": 0.25
+      }
+    ]
+  },
+  {
+    "code": "stage_13",
+    "title": "방패 마을",
+    "chapter": 3,
+    "sector_code": "60",
+    "holdings": [
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.2
+      },
+      {
+        "symbol": "105560",
+        "name": "KB금융",
+        "weight": 0.2
+      },
+      {
+        "symbol": "068270",
+        "name": "셀트리온",
+        "weight": 0.2
+      },
+      {
+        "symbol": "005380",
+        "name": "현대차",
+        "weight": 0.2
+      },
+      {
+        "symbol": "035420",
+        "name": "NAVER",
+        "weight": 0.2
+      }
+    ]
+  },
+  {
+    "code": "stage_14",
+    "title": "시소 마을",
+    "chapter": 3,
+    "sector_code": "80",
+    "holdings": [
+      {
+        "symbol": "035720",
+        "name": "카카오",
+        "weight": 0.65
+      },
+      {
+        "symbol": "068270",
+        "name": "셀트리온",
+        "weight": 0.25
+      },
+      {
+        "symbol": "055550",
+        "name": "신한지주",
+        "weight": 0.1
+      }
+    ]
+  },
+  {
+    "code": "stage_15",
+    "title": "마지막 성",
+    "chapter": 3,
+    "sector_code": null,
+    "holdings": [
+      {
+        "symbol": "069500",
+        "name": "KODEX 200",
+        "weight": 0.7
+      },
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "weight": 0.3
+      }
+    ]
   }
 ]

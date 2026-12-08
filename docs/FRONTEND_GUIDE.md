@@ -133,7 +133,7 @@ export async function enter(nickname, pin) {
 | 90 | media_content | 미디어·콘텐츠 | 통신 서비스, 미디어, 콘텐츠 |
 | 00 | market | 시장 | 시장 지수 |
 
-`00 시장`은 KRICS가 아니에요(2026-12-08). KODEX 200처럼 시장 전체를 담은 ETF 5개만 여기에 있어요. 이 코드에 맞는 건물과 상점 탭이 필요해요. 카드의 `sector_impacts`와 퀘스트에는 나오지 않아요(여전히 9개).
+`00 시장`은 KRICS가 아니에요(2026-12-08). KODEX 200처럼 시장 전체를 담은 ETF 5개만 여기에 있어요. 이 코드에 맞는 건물과 상점 탭이 필요해요. 카드의 `sector_impacts`에는 나오지 않아요(여전히 9개).
 
 건물 파일 이름을 slug와 맞추면 편해요(예: `information_technology_large.glb`).
 
@@ -177,53 +177,71 @@ export async function enter(nickname, pin) {
 
 ### 4-1. 공격: `POST /api/v1/attacks`
 
-요청: `{"defender_id": "상대 사용자 ID", "card_code": "tightening_shock"}`
+요청: `{"defender_id": "상대 사용자 ID", "card_codes": ["pandemic", "trade_war", "memory_winter"]}`
 
-- `card_code`는 내 패(`GET /api/v1/hand/me`, 6장)에 있는 카드여야 해요. 아니면 `409`예요.
-- 공격하면 패를 다 써요. 다음 공격 전에 `GET /hand/me`를 다시 부르면 새 6장을 줘요.
+- 내 패(`GET /api/v1/hand/me`, 8장)에서 **서로 다른 3장**을 골라요. 보낸 순서대로 1·2·3번 카드예요. 3장이 아니거나 같은 카드가 있으면 `422`, 패에 없는 카드면 `409`예요.
+- 공격하면 패를 다 써요. 다음 공격 전에 `GET /api/v1/hand/me`를 다시 부르면 새 8장을 줘요.
+
+**규칙(2026-12-08).** 총자산은 `GET /tier/me`와 같아요: 현금 + 마을(실시간 가격).
+
+| 항목 | 규칙 |
+|---|---|
+| 출정비 | 공격자 총자산의 0.1%. 현금이 모자라면 `409`이고 아무것도 바뀌지 않아요(패도 그대로). |
+| 별 | 카드 1장마다, 그 카드로 마을이 빠진 비율(`weighted_return_pct`)이 카드의 시장수익률(`market_return_pct`, 전체 종목 평균)보다 더 크게 빠지면 별 1개. 한 판 최대 3개. |
+| 공격자 수익 | 별 1개 = 공격자 총자산의 1%. 한 판 최대 3%, 하루(한국 시간 자정 기준) 최대 30%(별 30개). |
+| 방어자 손해 | 별 1개 = 방어자 총자산의 1/3%. 한 판 최대 1%, 하루 최대 10%(별 30개). 현금에서 빼요. |
+| 현금이 모자란 방어자 | 종목을 무작위로 골라 **모자란 만큼만** 실시간 가격에 팔아요(수수료·거래세는 일반 매도처럼 떼요). 판 건물은 "부서진 건물"로 남아요(아래). 팔 수 있는 걸 다 팔아도 모자라면 있는 만큼만 가져가요. |
+| 하루 수익 30%를 다 채운 공격자 | 계속 공격할 수 있어요. 출정비를 내지 않고, 별은 보이지만 수익도 방어자 손해도 없어요(`fee`, `reward`, `loss` 모두 0). |
+| 횟수·쿨타임 | 없어요. 같은 마을을 계속 공격해도 매번 보상이 나와요. |
+
+공격자·방어자의 하루 한도는 따로 세요. 공격자가 한도 직전이면 남은 별만큼만 수익이 나고(`reward_stars`), 방어자도 남은 한도만큼만 잃어요(`loss_stars`). 출정비를 낸 공격이면 방어자 손해는 공격자 한도와 상관없이 방어자 한도로만 정해요.
 
 ```json
 {
-  "id": "32c3f70b-6ddd-4b13-849a-5eb1b44c02d4",
-  "attacker_id": "local-attacker",
-  "defender_id": "local-check",
-  "attacked_at": "2026-12-04T00:53:42.958731Z",
-  "portfolio_synced_at": "2026-12-04T00:53:36.526411Z",
-  "base_value": "4100000.00000000",
-  "weighted_return_pct": "-0.41017876",
-  "equal_weight_return_pct": "-0.41515791",
-  "won": true,
-  "reward": "50000",
+  "id": "…",
+  "attacker_id": "pg-att",
+  "defender_id": "pg-def",
+  "base_value": "700000.00000000",
+  "weighted_return_pct": "-0.71953429",
+  "equal_weight_return_pct": "-0.71953429",
+  "destruction_pct": "0.71953429",
+  "stars": 1,
+  "fee": "1000.00000000",
+  "reward_stars": 1,
+  "reward": "10000.00000000",
+  "loss_stars": 1,
+  "loss": "6193.00000000",
   "card_results": [
-    {
-      "card_code": "tightening_shock",
-      "card_name": "긴축 쇼크",
-      "play_order": 1,
-      "weighted_return_pct": "-0.41017876",
-      "impact_details": [
-        {
-          "symbol": "005930",
-          "name": "삼성전자",
-          "weight": 0.17073171,
-          "sector": "반도체 및 디스플레이",
-          "model_source": "symbol",
-          "impact_pct": -0.27827162,
-          "factor_contributions": { "market": -0.287605, "sector": -0.247239, "stock": 0.088838 },
-          "top_factor": "market",
-          "reason": "삼성전자: 이 사건 때 코스피 종목 평균 −25.0%, 반도체 및 디스플레이 업종 평균 −41.4%. 이 종목은 업종 움직임의 0.83배로 반응해 예상 −36.0%입니다.",
-          "sector_effect": null
-        }
-      ]
-    }
-  ]
+    { "card_code": "pandemic", "card_name": "팬데믹", "play_order": 1, "weighted_return_pct": "-0.41755176", "market_return_pct": "-0.42256015", "star": false, "impact_details": ["…"] },
+    { "card_code": "trade_war", "card_name": "미중 무역전쟁", "play_order": 2, "weighted_return_pct": "-0.18093812", "market_return_pct": "-0.23456195", "star": false, "impact_details": ["…"] },
+    { "card_code": "memory_winter", "card_name": "메모리 겨울", "play_order": 3, "weighted_return_pct": "-0.12104441", "market_return_pct": "-0.11348213", "star": true, "impact_details": ["…"] }
+  ],
+  "broken_buildings": [
+    { "id": "…", "attack_id": "…", "attacker_id": "pg-att", "symbol": "005930", "name": "삼성전자", "quantity": "1.00000000", "price": "185800.00000000", "created_at": "…" }
+  ],
+  "holdings": []
 }
 ```
 
-- **승패와 보상:** `won`, `reward`. 이기면 공격자 현금에 `reward`가 들어가요. 지금 규칙은 임시예요: 마을 피해율(`weighted_return_pct`)이 -10% 이하면 승리, 보상 50,000원.
-- **같은 마을 다시 공격:** 보상을 받은 뒤 상대 마을(종목과 수량)이 그대로면, 다시 이겨도 `won: true`, `reward: "0"`이에요. 상대가 사거나 팔아서 마을이 바뀌면 다시 보상을 받아요.
-- **마을 전체 피해율:** `weighted_return_pct` (-0.41 = 41% 하락)
+(2026-12-08 로컬 DB에서 실제 시세로 받은 값이에요. 출정비만 0.1%로 바꾼 뒤의 값으로 고쳤어요. 방어자는 현금 0, 삼성전자 10주(185,800원)라 총자산 1,858,000원 → 손해 6,193원을 내려고 1주를 팔았어요.)
+
+- **파괴율 연출:** 카드 3장의 피해를 **더해서**(곱하지 않아요) 누적으로 보여 줘요. 1번 카드 뒤 `-card_results[0].weighted_return_pct`, 2번 뒤 앞 두 장의 합, … 마지막이 `destruction_pct`예요. 화면에는 100%까지만 보여 주세요(`destruction_pct`는 0~1로 잘라서 와요. 마을이 오히려 오른 경우 0이에요). 중간 단계도 0~100%로 잘라 주세요.
+- **결과 화면:** 카드마다 `weighted_return_pct`(마을 피해)와 `market_return_pct`(시장), `star`, 건물별 `impact_details`를 보여 줘요. 아래 필드 설명은 카드 하나(`card_results[]`) 기준이에요.
+- **돈:** 공격자는 `fee`를 내고 `reward`를 받아요. 방어자는 `loss`를 잃어요. 현금 기록 `reason`은 `attack_fee`, `attack_reward`, `attack_loss`, `forced_sell`이에요.
+- 지난 공격은 `GET /api/v1/attacks/{id}`로 다시 열어요. 방어자에게만 `holdings`가 채워져 와요.
+
+#### 부서진 건물과 복수
+
+- `GET /api/v1/broken-buildings/me` → 공격 때문에 팔린 내 건물 중 아직 확인하지 않은 것, 최신순: `[{ "id", "attack_id", "attacker_id", "symbol", "name", "quantity", "price", "created_at" }]`. 접속하면 불러서 그 종목 건물을 부서진 모습으로 보여 주세요. 전부 팔린 종목은 `GET /portfolio/me`에서 사라지니, 이 목록으로 자리에 부서진 건물을 그려야 해요.
+- 누르면 `attacker_id`(누가 공격했는지)와 "복수하기" 버튼을 보여 줘요. 복수는 `POST /attacks`에 `defender_id: attacker_id`로 보내는 일반 공격이에요(출정비·한도 똑같아요).
+- 닫거나 복수하기를 누르면 `POST /api/v1/broken-buildings/{id}/dismiss`(204)를 불러요. 그 뒤로는 목록에 안 나와요. 내 것이 아니면 `404`예요.
+- 강제 매도는 `GET /orders/me`에 일반 매도처럼 나와요. 현금 기록에서는 `reason: "forced_sell"`로 구분돼요.
+
+#### 카드 한 장(`card_results[]`)의 필드
+
+- **카드 한 장의 마을 피해율:** `weighted_return_pct` (-0.41 = 41% 하락)
 - **건물별 피해율:** `impact_details[].impact_pct`. 건물이 부서지는 정도에 써요.
-- **원 단위 손익:** `base_value × weighted_return_pct`. 건물별 손익은 `보유금액 × impact_pct`예요.
+- **원 단위 피해(연출용):** `base_value × weighted_return_pct`. 건물별은 `보유금액 × impact_pct`예요. 실제로 오가는 돈은 위의 `fee`·`reward`·`loss`뿐이에요.
 - **"더보기" 해설:** `reason`
 - **피해를 시장 → 업종 → 종목으로 나눈 값:** `factor_contributions`. 로그 값이고, 셋을 더하면 흔들림을 뺀 예상 피해예요.
   - `market`: 시장 평균이 움직인 몫
@@ -232,8 +250,6 @@ export async function enter(nickname, pin) {
   - `top_factor`: 셋 중 가장 큰 것
   - `impact_pct`와 다른 건 종목 고유 흔들림 때문이에요.
 - **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목과 ETF 20개). ETF는 `reason`이 "이 업종을 묶은 ETF라 그대로 따라가"(시장 ETF는 "시장 전체를 묶은 ETF라")로 나와요. `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
-- 지난 공격은 `GET /api/v1/attacks/{id}`로 다시 열어요. 방어자에게만 `holdings`가 채워져 와요.
-
 `impact_details[].sector`("반도체 및 디스플레이")는 모델 B가 쓰는 KRICS 중분류 이름이라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
 
 ## 5. 시세, 종목, 차트
@@ -294,7 +310,7 @@ export async function enter(nickname, pin) {
 ```
 
 - `balance`가 지금 현금이에요. `entries`는 최근 50건(최신순)이에요.
-- `reason`: `tutorial_grant`, `tutorial_buy`, `tutorial_reward`, `tutorial_sell`, `buy`, `sell`, `attack_reward`, `quest_reward`
+- `reason`: `tutorial_grant`, `tutorial_buy`, `tutorial_reward`, `tutorial_sell`, `buy`, `sell`, `attack_fee`, `attack_reward`, `attack_loss`, `forced_sell`(공격 손해를 내려고 판 종목), `quest_reward`
 - 마을 가치(`current_total_value`)에는 현금이 들어가지 않아요. 홈에서 둘을 따로 보여줘요.
 
 ## 7. 튜토리얼 (첫 방문)
@@ -341,33 +357,40 @@ export async function enter(nickname, pin) {
 - 주문 내역: `GET /api/v1/orders/me` (최신순 100건)
 - 마을은 주문으로만 바뀌어요. 현금으로 건물(주식)을 사서 마을을 만들어요. 예전 `PUT /portfolio/me`는 없어졌어요(405).
 
-## 9. 퀘스트
+## 9. 학습 모드 (퀘스트)
 
-미션이 아직 정해지지 않아서 틀만 있어요. 퀘스트는 KRICS 섹터마다 하나씩 9개예요(`sector_10` … `sector_90`). 제목·미션 문구·장(`chapter`)은 `app/data/quests.json`에서 바꿔요.
+골짜기 15개예요(2026-12-08). `src/fortfolio/data.js`의 `STAGES`와 같은 순서·이름·마을이고, 코드는 `stage_1`~`stage_15`예요. 1장 5개, 2장 6개, 3장 4개예요.
 
-- 보상은 장마다 올라가요: 1장 100,000원, 2장 200,000원, … (`chapter` × 100,000). 장 구성이 아직 없어서 지금은 모두 1장이에요.
-- `GET /api/v1/quests`: `[{ "code": "sector_50", "title": "정보기술 위기 학습", "sector_code": "50", "mission": "…", "chapter": 1, "reward": "100000", "completed": false, "completed_at": null }]`
-- `POST /api/v1/quests/{code}/complete`: 앱이 미션을 끝냈다고 알리면 완료 처리하고 보상을 줘요. 한 번만 돼요(두 번째는 409).
+- `GET /api/v1/quests`: `[{ "code": "stage_1", "title": "반도체 골짜기", "chapter": 1, "sector_code": "50", "holdings": [{ "symbol": "005930", "name": "삼성전자", "weight": 0.5 }, …], "star_reward": "30000", "stars": 0 }]`
+  - `stars`: 내 최고 별(0이면 아직 못 깬 골짜기). `sector_code`는 대장 마을이면 `null`이에요.
+- `POST /api/v1/quests/{code}/attack` `{"card_codes": [패에서 3장]}`: NPC 마을을 공격해요.
+  - **별은 PvP와 같아요(4-1):** 카드마다 마을 피해가 카드의 시장수익률보다 크면 별 1개. 앱의 골짜기별 기준(`tt`, 피해 10/15/20%)은 이제 쓰지 않아요.
+  - 카드는 `GET /hand/me`의 패 8장에서 서로 다른 3장을 내고, 공격하면 패를 다 써요(PvP와 같은 패예요). 앱이 따로 6장을 나눠 주던 방식(`serverDeal`)은 쓰지 않아요.
+  - **보상:** 별 1개에 1장 30,000원, 2장 50,000원, 3장 100,000원이에요. **최고 기록보다 더 딴 별만** 줘요. 예: 1장에서 별 2개(60,000원) → 다시 해서 1개(0원) → 3개(30,000원). 골짜기 하나에서 최대 별 3개분이에요.
+  - 출정비, 하루 한도, NPC 손해는 없어요.
+  - 응답: `{ "quest": {…갱신된 골짜기}, "stars": 2, "reward": "60000", "weighted_return_pct": "-0.43", "destruction_pct": "0.43", "card_results": [4-1과 같은 모양 3개], "cash_balance": "…" }`. 연출(합연산 파괴율 등)은 4-1과 같아요.
+  - 없는 골짜기 `404`, 같은 카드·3장이 아님 `422`, 패에 없는 카드 `409`.
+- 완료 보상(장 × 10만 원)과 `POST /quests/{code}/complete`는 없앴어요. 현금 기록 `reason`은 그대로 `quest_reward`(`ref`가 골짜기 코드)예요.
 
 ## 10. PvP
 
-화면 흐름(둘러보기): "전투"를 누르면 무작위 상대 마을 하나를 바로 보여 줘요. "다음"을 누르면 다른 마을, "공격하기"를 누르면 카드 6장 중 하나를 골라 공격해요. 닉네임 검색으로 특정 상대를 바로 열 수도 있어요.
+화면 흐름(둘러보기): "전투"를 누르면 무작위 상대 마을 하나를 바로 보여 줘요. "다음"을 누르면 다른 마을, "공격하기"를 누르면 카드 8장 중 3장을 골라 공격해요. 닉네임 검색으로 특정 상대를 바로 열 수도 있어요.
 
 - 앱은 1번 목록(20개)을 받아 한 곳씩 보여 주고, 다 보면 1번을 다시 불러요(직전 마을은 빼고).
 
 1. **상대 목록:** `GET /api/v1/villages` → 건물이 있는 다른 마을 최대 20개(무작위): `[{ "owner_id": "개미왕", "buildings": 3 }]`. 새로고침하면 다른 20명이 나와요.
 2. **닉네임 검색:** `GET /api/v1/villages?q=개미` → 닉네임에 `q`가 들어간 마을 최대 20개예요. 정확히 같은 닉네임, 짧은 닉네임이 먼저 와요. 모양은 1번과 같아요. `q`는 1~16자이고, 빈 문자열은 `422`라서 검색어가 비면 1번을 부르세요. 건물이 없는 플레이어와 나 자신은 나오지 않아요.
 3. **상대 마을 보기:** `GET /api/v1/villages/{owner_id}` → `GET /portfolio/me`와 같은 모양이에요. 종목·섹터·실시간 가치를 보여줘요.
-4. **카드 패:** `GET /api/v1/hand/me` → 서버가 무작위로 나눠 준 카드 6장이에요. 모양은 `GET /cards`의 카드와 같아요. 공격하기 전까지는 다시 불러도 같은 6장이에요(다시 뽑기 없음).
-5. **공격:** `POST /api/v1/attacks` (4-1). 패에 있는 카드만 낼 수 있어요. `won`, `reward`가 와요.
+4. **카드 패:** `GET /api/v1/hand/me` → 서버가 나눠 준 카드 8장이에요. 모양은 `GET /cards`의 카드와 같아요. 공격하기 전까지는 다시 불러도 같은 8장이에요(다시 뽑기 없음). 지금은 무작위이고, 상대 마을을 잘 때리는 카드·못 때리는 카드를 섞어 주는 방식은 팀이 정하는 중이에요.
+5. **공격:** `POST /api/v1/attacks` (4-1). 패에서 3장을 내요. 별·출정비·수익·손해가 와요.
 6. **받은 공격 기록:** `GET /api/v1/attacks/received` → 최신순 50건. 하나를 열 때는 `GET /api/v1/attacks/{id}`.
 
 ```json
-[{ "id": "…", "attacker_id": "개미왕", "defender_id": "나", "attacked_at": "…", "card_code": "financial_crisis", "card_name": "금융위기", "weighted_return_pct": "-0.18851023", "won": true }]
+[{ "id": "…", "attacker_id": "개미왕", "defender_id": "나", "attacked_at": "…", "card_codes": ["financial_crisis", "brexit_vote", "pandemic"], "card_names": ["금융위기", "브렉시트", "팬데믹"], "weighted_return_pct": "-0.61", "destruction_pct": "0.61", "stars": 2, "loss": "12000.00000000" }]
 ```
 
-- 공격받아도 방어자의 보유 종목과 현금은 바뀌지 않아요(기획서에서 논의 중).
-- 같은 상대를 계속 공격할 수는 있어요. 다만 보상은 상대 마을이 바뀌었을 때만 다시 나와요(4-1).
+- 공격받으면 별만큼 현금을 잃고, 현금이 모자라면 종목이 팔려 부서진 건물이 생겨요(4-1).
+- 같은 상대를 횟수 제한 없이 계속 공격할 수 있어요. 출정비와 하루 한도만 있어요.
 
 ## 11. 티어: `GET /api/v1/tier/me`
 
