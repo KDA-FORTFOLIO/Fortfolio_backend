@@ -183,6 +183,11 @@ async def test_stress_test_scores_any_holdings_without_saving(client):
     etf = {"card_code": "financial_crisis", "holdings": [{"symbol": "091160", "name": "KODEX 반도체", "weight": 1}]}
     row = (await client.post("/api/v1/stress-test", json=etf, headers=ATTACKER)).json()["impact_details"][0]
     assert row["model_source"] == "symbol" and row["sector"] == "반도체 및 디스플레이" and "ETF" in row["reason"]
+    # a whole-market ETF follows its market's average, and its reason says so
+    etf["holdings"] = [{"symbol": "069500", "name": "KODEX 200", "weight": 1}]
+    row = (await client.post("/api/v1/stress-test", json=etf, headers=ATTACKER)).json()["impact_details"][0]
+    assert row["model_source"] == "symbol" and "코스피 종목 평균" in row["reason"] and "시장 전체를 묶은 ETF" in row["reason"]
+    assert row["factor_contributions"]["sector"] == 0
 
     assert (await client.get("/api/v1/attacks/received", headers=ATTACKER)).json() == []
     assert (await client.post("/api/v1/stress-test", json={**body, "card_code": "nope"}, headers=ATTACKER)).status_code == 404
