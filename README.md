@@ -107,7 +107,7 @@ Cards and model data are not in the database. They ship with the code as `app/da
 
 Each stock's sector comes from KRICS, the Korea Exchange's own classification (9 sectors, 24 industry groups; KRX publishes per-stock results for these two levels). The village theme can follow the sector (`krics_sectors.slug` of level 1, e.g. `information_technology`) and the building art the industry group (level 2, e.g. `semiconductors_display` for Samsung Electronics).
 
-- `krics_sectors`: the 33 KRICS rows, seeded by migration 0002 (copy of `app/krics/taxonomy.py`).
+- `krics_sectors`: the 33 KRICS rows, seeded by migration 0002 (copy of `app/krics/taxonomy.py`), plus our own sector `00` 시장 and group `0010` for whole-market ETFs (migration 0007, `OWN` in the taxonomy).
 - `stocks`: symbol → market, `sector_code`, `group_code`, `source` (`krx` or `manual`).
 
 ```bash
@@ -115,7 +115,7 @@ python -m app.krics fetch          # KRX index site -> app/data/krics_stocks.csv
 python -m app.krics load --prune   # CSV + app/data/stock_sector_overrides.csv -> stocks
 ```
 
-KRICS covers domestic listings only, and foreign stocks are left out for now. Domestic sector ETFs are manual rows with market `ETF` and the group they hold; each also needs an entry in the stress bundle (a test fails without one; see `analysis/README.md`). A correction (or, later, a foreign stock) goes in `app/data/stock_sector_overrides.csv` with one of the 24 group codes; a manual row wins over the KRX row, and `--prune` deletes rows taken out of either file. KRX reclassifies every April: fetch again, review the CSV diff in a pull request, then load.
+KRICS covers domestic listings only, and foreign stocks are left out for now. Domestic ETFs are manual rows with market `ETF` and the group they hold (`0010` for a whole-market ETF such as KODEX 200); each also needs an entry in the stress bundle (a test fails without one; see `analysis/README.md`). A correction (or, later, a foreign stock) goes in `app/data/stock_sector_overrides.csv` with one of the 24 group codes; a manual row wins over the KRX row, and `--prune` deletes rows taken out of either file. KRX reclassifies every April: fetch again, review the CSV diff in a pull request, then load.
 
 ## Database
 

@@ -10,7 +10,7 @@ from app.db.base import Base
 from app.db.models import KricsSector, Stock
 from app.krics.fetch import to_records
 from app.krics.load import DEFAULT_OVERRIDES_PATH, load_stocks, read_rows
-from app.krics.taxonomy import ALL, GROUPS, SECTORS, sector_of
+from app.krics.taxonomy import ALL, GROUPS, OWN, SECTORS, sector_of
 
 pytestmark = pytest.mark.anyio
 
@@ -32,6 +32,16 @@ def test_migration_seed_matches_taxonomy():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert [tuple(e) for e in ALL] == module.KRICS_ROWS
+
+
+def test_market_sector_is_ours_and_seeded():
+    """The market sector (whole-market ETFs) is not KRICS: out of the KRX fetch, in migration 0007."""
+    spec = importlib.util.spec_from_file_location("m0007", MIGRATION.with_name("0007_market_sector.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert [tuple(e) for e in OWN] == module.OWN_ROWS
+    assert sector_of("0010") == "00" and not {e.code for e in OWN} & {e.code for e in ALL}
+    assert len({e.slug for e in ALL + OWN}) == len(ALL + OWN)
 
 
 def test_to_records_maps_market():

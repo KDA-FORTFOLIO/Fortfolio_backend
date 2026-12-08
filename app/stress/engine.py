@@ -19,6 +19,7 @@ from typing import Literal
 
 import numpy as np
 
+from app.krics.taxonomy import MARKET_GROUP
 from app.stress.bundle import Bundle, Card, StockModel
 
 ModelSource = Literal["symbol", "sector", "market", "unmodeled"]
@@ -130,6 +131,8 @@ def explain(bundle: Bundle, card: Card, item: ResolvedPosition) -> dict:
     when = "이 사건 때" if card.kind != "factor" else "이 카드에서"
     if model.cell == "ALL":
         reason = f"{name}: {when} 시장 평균 {_pct(market)}로 계산했습니다(업종 정보가 없는 종목)."
+    elif model.etf and model.cell.startswith(MARKET_GROUP.code):
+        reason = f"{name}: {when} {MARKET_LABELS[model.market]} 종목 평균 {_pct(sector)}. 시장 전체를 묶은 ETF라 그대로 따라가 예상 {_pct(model.beta * sector)}입니다."
     elif model.etf:
         reason = f"{name}: {when} {item.sector} 업종 평균 {_pct(sector)}. 이 업종을 묶은 ETF라 그대로 따라가 예상 {_pct(model.beta * sector)}입니다."
     else:

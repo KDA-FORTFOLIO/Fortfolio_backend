@@ -6,6 +6,9 @@ industry groups. Codes and names are copied from the KRX index site's
 names (village theme = sector slug, building art = group slug).
 
 Migration 0002 seeds the same rows. Change both together.
+
+OWN holds what is not KRICS: one sector and group, "시장", for ETFs that hold a whole market
+(KODEX 200 and the like), which belong to no industry. Migration 0007 seeds those rows.
 """
 
 from typing import NamedTuple
@@ -59,7 +62,12 @@ GROUPS: list[KricsEntry] = [
 ]
 
 ALL: list[KricsEntry] = SECTORS + GROUPS
-GROUP_CODES: frozenset[str] = frozenset(g.code for g in GROUPS)
+
+MARKET_SECTOR = KricsEntry("00", 1, "시장", "market", None)
+MARKET_GROUP = KricsEntry("0010", 2, "시장 지수", "market_index", "00")
+OWN: list[KricsEntry] = [MARKET_SECTOR, MARKET_GROUP]
+
+GROUP_CODES: frozenset[str] = frozenset(g.code for g in GROUPS) | {MARKET_GROUP.code}
 
 
 def sector_of(group_code: str) -> str:

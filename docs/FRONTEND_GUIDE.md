@@ -112,7 +112,7 @@ export async function enter(nickname, pin) {
 | `current_price`, `current_value` | 실시간 현재가, 그 가격 × 수량 | 자산 시트 |
 | `price`, `market_value`, `total_value` | 평균 매입가, 매입 금액, 매입 금액 합계 | 수익률 계산의 기준 |
 | `weight` | 매입 금액 기준 비중(0–1) | 건물 크기 3단계 |
-| `sector_code`, `sector_slug` | KRICS 대분류(9개) | 건물 종류(`.glb` 선택) |
+| `sector_code`, `sector_slug` | KRICS 대분류(9개)와 우리가 만든 `00 시장` | 건물 종류(`.glb` 선택) |
 | `group_name` | KRICS 중분류(24개) | 건물 정보 팝업 |
 
 - **값이 `null`일 때:** 키움 시세를 못 받으면 `current_price`가 `null`이에요. 이때 `current_total_value`는 저장 가격으로 대신 계산돼요. 종목 마스터에 없는 종목은 `sector_*`가 `null`이에요. 이런 종목은 기본 건물로 보여주세요.
@@ -131,6 +131,9 @@ export async function enter(nickname, pin) {
 | 70 | consumer | 소비재 | 필수소비재, 자유소비재 |
 | 80 | healthcare | 헬스케어 | 헬스케어 제품 및 서비스, 제약 및 바이오 |
 | 90 | media_content | 미디어·콘텐츠 | 통신 서비스, 미디어, 콘텐츠 |
+| 00 | market | 시장 | 시장 지수 |
+
+`00 시장`은 KRICS가 아니에요(2026-12-08). KODEX 200처럼 시장 전체를 담은 ETF 5개만 여기에 있어요. 이 코드에 맞는 건물과 상점 탭이 필요해요. 카드의 `sector_impacts`와 퀘스트에는 나오지 않아요(여전히 9개).
 
 건물 파일 이름을 slug와 맞추면 편해요(예: `information_technology_large.glb`).
 
@@ -228,7 +231,7 @@ export async function enter(nickname, pin) {
   - `stock`: 종목 베타가 1이 아니라서 생긴 몫
   - `top_factor`: 셋 중 가장 큰 것
   - `impact_pct`와 다른 건 종목 고유 흔들림 때문이에요.
-- **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목과 섹터 ETF 15개). ETF는 `reason`이 "이 업종을 묶은 ETF라 그대로 따라가"로 나와요. `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
+- **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목과 ETF 20개). ETF는 `reason`이 "이 업종을 묶은 ETF라 그대로 따라가"(시장 ETF는 "시장 전체를 묶은 ETF라")로 나와요. `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
 - 지난 공격은 `GET /api/v1/attacks/{id}`로 다시 열어요. 방어자에게만 `holdings`가 채워져 와요.
 
 `impact_details[].sector`("반도체 및 디스플레이")는 모델 B가 쓰는 KRICS 중분류 이름이라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
@@ -263,7 +266,7 @@ export async function enter(nickname, pin) {
 ```
 
 - `market_cap`은 원 단위 정수예요. 계산식은 상장주식수 × **전일 종가**예요. 서버가 하루 한 번 키움에서 받아 와요. 첫 갱신 전에는 `null`이고, 목록 맨 뒤에 와요.
-- 국내 섹터 ETF 15개가 같은 목록에 있어요(KODEX 반도체, KODEX 은행, KODEX 2차전지산업 등). `market`이 `"ETF"`이고, 업종은 그 ETF가 담은 업종이에요. 매수·매도·시세·차트·공격이 개별주와 똑같이 돼요. KODEX 200 같은 시장 ETF와 인버스·레버리지·해외 ETF는 없어요.
+- 국내 ETF 20개가 같은 목록에 있어요. `market`이 `"ETF"`예요. 섹터 ETF 15개(KODEX 반도체, KODEX 은행, KODEX 2차전지산업 등)는 그 ETF가 담은 업종에 있고, 시장 ETF 5개(KODEX 200, TIGER 200, KODEX 코스피, KODEX 코스닥150, TIGER 코스닥150)는 `sector_code=00`에 있어요. 매수·매도·시세·차트·공격이 개별주와 똑같이 돼요. 인버스·레버리지·채권·원자재·해외 ETF는 없어요.
 
 ### 5-3. 차트: `GET /api/v1/charts/{symbol}?interval=minute|day`
 
@@ -334,7 +337,7 @@ export async function enter(nickname, pin) {
 - `quantity`는 1 이상의 정수예요.
 - 매도하면 `realized_pnl`이 와요. 실현 손익 = (판 가격 − 평균 매입가) × 수량 − 매도 수수료 − 세금. 매수 수수료는 평균 매입가에 넣지 않아요.
 - 체결되면 `GET /portfolio/me`의 건물이 바뀌어요. 여기서 `price`는 **평균 매입가**, `market_value`는 매입 금액이에요.
-- 409: 현금이나 보유 수량이 모자라요. 404: 종목 마스터에 없는 종목(섹터 ETF 15개 말고 다른 ETF 포함). 503: 키움 시세를 못 받았어요.
+- 409: 현금이나 보유 수량이 모자라요. 404: 종목 마스터에 없는 종목(위 ETF 20개 말고 다른 ETF 포함). 503: 키움 시세를 못 받았어요.
 - 주문 내역: `GET /api/v1/orders/me` (최신순 100건)
 - 마을은 주문으로만 바뀌어요. 현금으로 건물(주식)을 사서 마을을 만들어요. 예전 `PUT /portfolio/me`는 없어졌어요(405).
 
@@ -427,4 +430,4 @@ localStorage.removeItem("token");
 ## 13. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.
-- 시장 ETF(KODEX 200 등)와 인버스·레버리지·해외 ETF
+- 인버스·레버리지·채권·원자재·해외 ETF

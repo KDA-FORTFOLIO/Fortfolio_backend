@@ -22,7 +22,8 @@ when a market has fewer than 5 of the group), equal weight.
 * factor cards: driver move -> KOSPI / KOSDAQ (b1) -> cell (b2), monthly OLS since 2006
 * noise   monthly residuals against the cell, bootstrapped by the engine
 * ETF     a basket of one group: beta 1.0 to that group's index and its own (much smaller) noise;
-          never part of a cell average, so it moves no card
+          never part of a cell average, so it moves no card. A whole-market ETF (group 0010, ours,
+          not KRICS) follows the equal-weight average of KOSPI or of KOSDAQ
 
 Cards come from analysis/card_specs.json (people write the text and dates; every
 number is computed here):
@@ -383,7 +384,8 @@ def add_sector_sentence(card: dict, group_name: dict) -> None:
     """Append which sectors move most in this card: the real moves for an event, the chain for a factor card."""
     hits = sorted(
         (math.expm1(v), group_name[k.split("|")[0]])
-        for k, v in card["sector_moves"].items() if k.endswith("|ALL") and k.split("|")[0] in group_name
+        for k, v in card["sector_moves"].items()
+        if k.endswith("|ALL") and k.split("|")[0] in group_name and k.split("|")[0] != MARKET_GROUP
     )
     show = lambda pair: f"{pair[1]}({100 * pair[0]:+.0f}%)".replace("-", "−")
     worst, least = ("이 사건 때 가장 크게 다친 업종은", "가장 덜 다친 업종은") if card["kind"] != "factor" \
@@ -402,6 +404,7 @@ DRIVERS = {
     "usdkrw": ("DEXKOUS", "DEXKOUS", 1, "원/달러"),
 }
 INDEXES = {"KOSPI": ("KOSPI", "kospi"), "KOSDAQ": ("KOSDAQ", "kosdaq")}
+MARKET_GROUP = "0010"  # app/krics/taxonomy.py MARKET_GROUP: its "cells" are the markets themselves
 MIN_CELL = 5  # a group with fewer listed stocks than this in either market is one cell across both
 TAIL = 0.025  # each card's top and bottom share of stock moves, pressed to the cut-off before any average
 PRIOR_STOCKS = 5  # extra stocks at the card's all-stock move in every sector average
@@ -452,8 +455,17 @@ def monthly_residuals(stock_m: pd.DataFrame, beta: pd.Series, cell_of: dict) -> 
     return stock_m[index.columns] - index * beta.reindex(index.columns)
 
 
-def etf_models(prices_path: Path, ret: pd.DataFrame, stock_m: pd.DataFrame, cell_of: dict, group_name: dict, pool) -> dict:
-    """Bundle entries for the domestic sector ETFs (market "ETF" in stock_sector_overrides.csv).
+def market_cells(markets: dict) -> dict:
+    """The market group's entries in sector_moves: a whole-market ETF's "sector" is the market it holds.
+
+    KOSPI and KOSDAQ only. An average across both was the closer daily match for the KOSPI 200 ETFs,
+    yet missed their real moves in the card windows by more (4.0 log points against 3.5, 2026-12-08).
+    """
+    return {f"{MARKET_GROUP}|{m}": markets[m] for m in INDEXES}
+
+
+def etf_models(prices_path: Path, ret: pd.DataFrame, stock_m: pd.DataFrame, cell_of: dict, market_of: dict, group_name: dict, pool) -> dict:
+    """Bundle entries for the domestic ETFs (market "ETF" in stock_sector_overrides.csv).
 
     Without an entry an ETF takes the whole-market move and single-stock noise. Its cell is whichever
     index of its group (KOSPI, KOSDAQ or both) its daily returns follow most closely. ETFs are not in
@@ -476,10 +488,11 @@ def etf_models(prices_path: Path, ret: pd.DataFrame, stock_m: pd.DataFrame, cell
 
     cells = pd.Series(cell_of)
     group_all = cells.str.split("|").str[0] + "|ALL"
+    market = MARKET_GROUP + "|" + pd.Series(market_of).reindex(cells.index)
 
     def indexes(frame: pd.DataFrame) -> pd.DataFrame:
-        """Equal-weight index per cell and per whole group ("<group>|ALL")."""
-        both = pd.concat([frame.T.groupby(cells).mean().T, frame.T.groupby(group_all).mean().T], axis=1)
+        """Equal-weight index per cell, per whole group ("<group>|ALL") and per market (the market group)."""
+        both = pd.concat([frame.T.groupby(key).mean().T for key in (cells, group_all, market)], axis=1)
         return both.loc[:, ~both.columns.duplicated()]
 
     daily_idx = indexes(ret.loc[ret.index.max() - pd.DateOffset(years=BETA_YEARS):, cells.index])
@@ -557,6 +570,7 @@ def event_moves(move: pd.Series, cell_of: dict, market_of: dict, groups) -> tupl
         sectors[c] = float(prior_mean(cell.at[c, "sum"], cell.at[c, "size"], market)) if enough else sectors[f"{g}|ALL"]
     markets = {m: float(move[[s for s in move.index if market_of[s] == m]].mean()) for m in INDEXES}
     markets["ALL"] = sectors["ALL"]
+    sectors.update(market_cells(markets))
     return sectors, markets
 
 
@@ -577,6 +591,7 @@ def chain_moves(chain: dict, driver: str, move: float, cell_of: dict, groups) ->
     markets = {m: b1[driver, m] * move for m in INDEXES}
     by_market = Counter(m for m in (c.split("|")[1] for c in cell_of.values()) if m in INDEXES)
     markets["ALL"] = weighted_mean(markets, by_market)
+    sectors.update(market_cells(markets))
     return sectors, markets
 
 
@@ -810,7 +825,7 @@ def build(args) -> None:
             name, group_name.get(group_of[symbol]), cell_of[symbol], beta[symbol], sigma[symbol],
             (r - r.mean()).values if r.notna().all() else None,
         )
-    etfs = etf_models(args.etf_prices, ret, stock_m, cell_of, group_name, pool)
+    etfs = etf_models(args.etf_prices, ret, stock_m, cell_of, market_of, group_name, pool)
     stocks.update(etfs)  # after the stocks, so a PR diff shows them as one block
     members = {}
     for symbol in cell_of:
@@ -874,7 +889,7 @@ def build(args) -> None:
             "더해 종목이 적은 업종이 한두 종목에 끌려가지 않게 함. 요인 카드: 요인 → 코스피·코스닥 → 업종 "
             f"월간 베타({FIT_START}~). 종목: 최근 {BETA_YEARS}년 일간 수익률로 잰 자기 업종(자신 제외) 베타, 흔들림은 업종 대비 "
             f"월간 잔차(최근 {RESIDUAL_MONTHS}개월 전부 있는 종목만, 나머지는 σ√T 정규분포). "
-            f"ETF {len(etfs)}개(etf: true): 국내 섹터 ETF, 키움 수정주가, 자기 KRICS 중분류 지수를 베타 1.0으로 따르고 흔들림은 그 지수 대비 월간 잔차(업종 평균에는 넣지 않음). 요인 표시값: FRED DGS10·NASDAQCOM·"
+            f"ETF {len(etfs)}개(etf: true): 국내 섹터·시장 ETF, 키움 수정주가, 자기 KRICS 중분류 지수(시장 ETF는 0010: 코스피 또는 코스닥 종목 평균)를 베타 1.0으로 따르고 흔들림은 그 지수 대비 월간 잔차(업종 평균에는 넣지 않음). 요인 표시값: FRED DGS10·NASDAQCOM·"
             "DEXKOUS·DCOILWTICO·VIXCLS, 코스피·코스닥(야후), 상하이종합(야후). 카드 문구·기간은 analysis/card_specs.json, 숫자는 모두 데이터에서 계산."
         ),
         residual_months=[str(p) for p in pool],
