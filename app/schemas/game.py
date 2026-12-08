@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -108,6 +108,13 @@ class AttackInput(BaseModel):
             raise ValueError("pick three different cards")
         return codes
 
+    # From POST /villages/{defender_id}/raid-reservation; omit only when the village is not reserved.
+    reservation_id: UUID | None = None
+
+
+class RaidReservationView(BaseModel):
+    reservation_id: UUID
+
 
 class StressHoldingInput(BaseModel):
     symbol: str = Field(min_length=1, max_length=20)
@@ -199,6 +206,7 @@ class VillageSummaryView(BaseModel):
 
 # master is the app's 영웅: the top 10 players, not an amount.
 Tier = Literal["bronze", "silver", "gold", "platinum", "diamond", "master"]
+TIER_ORDER = get_args(Tier)
 
 
 class TierStepView(BaseModel):
@@ -219,6 +227,7 @@ class TierView(BaseModel):
     # cash + village_value
     total_assets: Decimal
     tier: Tier
+    best_tier: Tier
     # null at master. next_tier_at is null for master too: it takes a top-10 place, not an amount.
     next_tier: Tier | None
     next_tier_at: Decimal | None

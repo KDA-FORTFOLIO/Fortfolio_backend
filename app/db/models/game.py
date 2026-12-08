@@ -134,6 +134,20 @@ class CardHand(Base):
     dealt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
+class RaidReservation(Base):
+    """A short lease on a defender's village while one attacker is picking cards.
+
+    One row per village and one per attacker; a row past expires_at counts as absent.
+    """
+
+    __tablename__ = "raid_reservations"
+
+    defender_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    attacker_id: Mapped[str] = mapped_column(String(128), unique=True)
+    reservation_id: Mapped[UUID] = mapped_column(Uuid)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class BrokenBuilding(Base):
     """Shares sold off a defender's village to pay an attack loss, shown broken until the owner dismisses it."""
 

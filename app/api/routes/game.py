@@ -1,11 +1,11 @@
 import math
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_DOWN, Decimal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.core.auth import current_user_id
 from app.db.models import (
     Attack, AttackCardResult, AttackHoldingSnapshot, BrokenBuilding, CardHand, CashEntry, Order, Player, Portfolio,
-    PortfolioHolding, PushSubscription, Stock,
+    PortfolioHolding, PushSubscription, RaidReservation, Stock,
 )
 from app.integrations.kiwoom.client import KST
 from app.db.session import get_db
@@ -26,8 +26,10 @@ from app.schemas.game import (
     CardView,
     PortfolioHoldingView,
     PortfolioView,
+    RaidReservationView,
     RankView,
     StressTestInput,
+    TIER_ORDER,
     TierView,
     VillageSummaryView,
 )
@@ -54,6 +56,11 @@ DAILY_LOSS_STARS = 30  # 10 % a day
 # shortcut: uniform draw from the published cards; the team is still deciding how to pick the 8
 # (cards that hit the target village hard and cards that miss it).
 HAND_SIZE = 8
+# How long a village stays reserved for one attacker who neither attacks nor releases it (a closed app).
+RAID_RESERVATION_TTL = timedelta(minutes=5)
+RAID_LOCK_SEED = 72467  # separate this advisory lock from other application locks
+TARGET_BUSY = "Target village is busy"  # the app matches on these two texts
+RESERVATION_EXPIRED = "Raid reservation expired"
 
 # shortcut: placeholder thresholds (total assets in won, cash included) until the team picks them.
 TIERS = [
@@ -273,6 +280,22 @@ async def _ranking(db: AsyncSession, request: Request) -> list[tuple[str, Decima
     return sorted(totals.items(), key=lambda item: (-item[1], item[0]))
 
 
+async def _record_best_tier(db: AsyncSession, user_id: str, tier: str) -> str:
+    rank = TIER_ORDER.index(tier)
+    if rank > 0:
+        recorded = await db.scalar(
+            update(Player)
+            .where(Player.nickname == user_id, Player.best_tier_rank < rank)
+            .values(best_tier_rank=rank)
+            .returning(Player.best_tier_rank)
+        )
+        if recorded is not None:
+            await db.commit()
+            return tier
+    best = await db.scalar(select(Player.best_tier_rank).where(Player.nickname == user_id))
+    return tier if best is None else TIER_ORDER[best]
+
+
 @router.get("/tier/me", response_model=TierView, tags=["tier"])
 async def my_tier(request: Request, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
     """Tier from total assets (cash plus the village at live prices); the top 10 players are heroes."""
@@ -285,15 +308,15 @@ async def my_tier(request: Request, user_id: str = Depends(current_user_id), db:
     ladder = [{"tier": name, "floor": floor} for name, floor in TIERS] + [{"tier": HERO, "floor": None}]
     heroes = [nickname for nickname, _ in (await _ranking(db, request))[:HERO_COUNT]]
     if user_id in heroes:
-        return TierView(
-            cash=cash, village_value=village, total_assets=total,
-            tier=HERO, next_tier=None, next_tier_at=None, ladder=ladder,
-        )
-    reached = [index for index, (_, floor) in enumerate(TIERS) if total >= floor][-1]
-    following = TIERS[reached + 1] if reached + 1 < len(TIERS) else (HERO, None)
+        current, following = HERO, (None, None)
+    else:
+        reached = max(index for index, (_, floor) in enumerate(TIERS) if total >= floor)
+        current = TIERS[reached][0]
+        following = TIERS[reached + 1] if reached + 1 < len(TIERS) else (HERO, None)
     return TierView(
         cash=cash, village_value=village, total_assets=total,
-        tier=TIERS[reached][0], next_tier=following[0], next_tier_at=following[1], ladder=ladder,
+        tier=current, best_tier=await _record_best_tier(db, user_id, current),
+        next_tier=following[0], next_tier_at=following[1], ladder=ladder,
     )
 
 
@@ -318,6 +341,7 @@ async def my_hand(
     bundle: Bundle = Depends(get_bundle),
 ):
     """The cards I may play in my next attack. Kept until an attack uses one, so asking again shows the same cards."""
+    await _lock_raid_attacker(db, user_id)
     hand = await db.get(CardHand, user_id)
     if hand is None or any(bundle.card(code) is None for code in hand.card_codes):  # none yet, or the bundle changed
         codes = secrets.SystemRandom().sample([card.code for card in bundle.cards], min(HAND_SIZE, len(bundle.cards)))
@@ -457,6 +481,102 @@ async def _take_loss(db: AsyncSession, attack: Attack, village: Portfolio, view:
     return taken
 
 
+async def _live_reservation(db: AsyncSession, defender_id: str) -> RaidReservation | None:
+    return await db.scalar(
+        select(RaidReservation).where(
+            RaidReservation.defender_id == defender_id, RaidReservation.expires_at > datetime.now(timezone.utc)
+        )
+    )
+
+
+async def _check_attack_reservation(db: AsyncSession, attacker_id: str, defender_id: str, token: UUID | None) -> None:
+    """An attack sends no token to a free village, or the token of my live reservation; anything else is 409.
+
+    Call with the defender's village locked, so no one can reserve it before this transaction ends.
+    """
+    lease = await _live_reservation(db, defender_id)
+    if lease is not None and (lease.attacker_id != attacker_id or token is None):
+        raise HTTPException(status_code=409, detail=TARGET_BUSY)
+    if token is not None and (lease is None or lease.reservation_id != token):
+        raise HTTPException(status_code=409, detail=RESERVATION_EXPIRED)
+
+
+async def _lock_for_reservation(db: AsyncSession, defender_id: str) -> None:
+    """The row lock an attack takes on the defender, so reserve, release and attack on one village run in turn."""
+    await db.execute(select(Portfolio.id).where(Portfolio.owner_id == defender_id).with_for_update())
+
+
+async def _lock_raid_attacker(db: AsyncSession, attacker_id: str) -> None:
+    """Order reservations and attacks for this player even when they haven't drawn a hand yet."""
+    if db.get_bind().dialect.name == "postgresql":
+        key = func.hashtextextended(attacker_id, RAID_LOCK_SEED)
+        await db.execute(select(func.pg_advisory_xact_lock(key)))
+
+
+@router.post(
+    "/villages/{owner_id}/raid-reservation", response_model=RaidReservationView, status_code=201, tags=["villages"]
+)
+async def reserve_raid(
+    owner_id: str, attacker_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)
+):
+    """Hold a village while I pick cards: others cannot reserve or attack it, and matchmaking hides it.
+
+    One reservation per attacker. Reserving again (same or another village) replaces mine with a new token.
+    """
+    if owner_id == attacker_id:
+        raise HTTPException(status_code=422, detail="You cannot attack your own village")
+    # Use the same lock order as create_attack before changing any villages.
+    await _lock_raid_attacker(db, attacker_id)
+    await _lock_for_reservation(db, owner_id)
+    portfolio = await _saved_portfolio(db, owner_id)
+    if portfolio is None or not portfolio.holdings:
+        raise HTTPException(status_code=404, detail="Target's saved village was not found")
+    lease = await _live_reservation(db, owner_id)
+    if lease is not None and lease.attacker_id != attacker_id:
+        raise HTTPException(status_code=409, detail=TARGET_BUSY)
+
+    token = uuid4()
+    await db.execute(
+        delete(RaidReservation).where(
+            or_(RaidReservation.defender_id == owner_id, RaidReservation.attacker_id == attacker_id)
+        )
+    )
+    db.add(
+        RaidReservation(
+            defender_id=owner_id, attacker_id=attacker_id, reservation_id=token,
+            expires_at=datetime.now(timezone.utc) + RAID_RESERVATION_TTL,
+        )
+    )
+    try:
+        await db.commit()
+    except IntegrityError:  # the uniqueness constraints also protect databases without row locks
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=TARGET_BUSY)
+    return RaidReservationView(reservation_id=token)
+
+
+@router.delete("/villages/{owner_id}/raid-reservation/{reservation_id}", status_code=204, tags=["villages"])
+async def release_raid(
+    owner_id: str,
+    reservation_id: UUID,
+    attacker_id: str = Depends(current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    """Give the village up. Removes only my own reservation with this token; 204 either way.
+
+    Waits for an attack on this village to finish, so matchmaking does not list it while it is settling.
+    """
+    await _lock_for_reservation(db, owner_id)
+    await db.execute(
+        delete(RaidReservation).where(
+            RaidReservation.defender_id == owner_id,
+            RaidReservation.attacker_id == attacker_id,
+            RaidReservation.reservation_id == reservation_id,
+        )
+    )
+    await db.commit()
+
+
 @router.post("/attacks", response_model=AttackView, status_code=201, tags=["attacks"])
 async def create_attack(
     payload: AttackInput,
@@ -469,12 +589,14 @@ async def create_attack(
     """Play three cards from my hand against the defender's village (rules at the top of this file)."""
     if payload.defender_id == attacker_id:
         raise HTTPException(status_code=422, detail="You cannot attack your own village")
+    await _lock_raid_attacker(db, attacker_id)
     hand, cards = await take_hand(db, bundle, attacker_id, payload.card_codes)
     if await _saved_portfolio(db, payload.defender_id) is None:
         raise HTTPException(status_code=404, detail="Target's saved village was not found")
 
     # Both villages locked, in name order so A attacking B while B attacks A cannot deadlock.
     villages = {owner: await lock_village(db, owner) for owner in sorted([attacker_id, payload.defender_id])}
+    await _check_attack_reservation(db, attacker_id, payload.defender_id, payload.reservation_id)
     portfolio = villages[payload.defender_id]
     base_value = sum((holding.market_value for holding in portfolio.holdings), Decimal("0"))
     if not portfolio.holdings or base_value <= 0:
@@ -533,6 +655,12 @@ async def create_attack(
         add_cash(db, attacker_id, attack.reward, "attack_reward", str(attack.id))
     if attack.loss > 0:
         attack.loss = await _take_loss(db, attack, portfolio, defender_view)
+    # Released with the attack: a failed one rolls back and keeps the reservation.
+    await db.execute(
+        delete(RaidReservation).where(
+            RaidReservation.defender_id == payload.defender_id, RaidReservation.attacker_id == attacker_id
+        )
+    )
     await db.commit()
 
     device = await db.get(PushSubscription, payload.defender_id)
@@ -622,21 +750,29 @@ async def list_villages(
 ):
     """Up to 20 other villages with at least one building, to pick an opponent.
 
+    Villages another attacker has reserved or whose balances are being updated are left out.
     Without q: random order. With q: nicknames containing q, exact and shorter matches first.
     """
-    query = (
-        select(Portfolio.owner_id, func.count(PortfolioHolding.id))
-        .join(PortfolioHolding)
-        .where(Portfolio.owner_id != user_id)
-        .group_by(Portfolio.owner_id)
-        .limit(20)
+    busy = select(RaidReservation.defender_id).where(
+        RaidReservation.attacker_id != user_id, RaidReservation.expires_at > datetime.now(timezone.utc)
     )
+    building_count = (
+        select(func.count(PortfolioHolding.id))
+        .where(PortfolioHolding.portfolio_id == Portfolio.id)
+        .correlate(Portfolio)
+        .scalar_subquery()
+    )
+    query = select(Portfolio.owner_id, building_count).where(
+        Portfolio.owner_id != user_id, Portfolio.owner_id.not_in(busy), Portfolio.holdings.any()
+    ).limit(20)
     if q:
         query = query.where(Portfolio.owner_id.icontains(q, autoescape=True)).order_by(
             func.length(Portfolio.owner_id), Portfolio.owner_id
         )
     else:
         query = query.order_by(func.random())
+    # Settling attacks hold an exclusive village lock even after their reservation expires.
+    query = query.with_for_update(of=Portfolio, read=True, key_share=True, skip_locked=True)
     rows = await db.execute(query)
     return [VillageSummaryView(owner_id=owner_id, buildings=count) for owner_id, count in rows]
 
