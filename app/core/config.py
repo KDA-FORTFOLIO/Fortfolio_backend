@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     database_url: str = "postgresql+asyncpg://fortfolio:fortfolio@localhost:5432/fortfolio"
     database_ssl: bool = False
+    # Connections this server may hold: pool_size kept open + max_overflow more under load. Supabase's
+    # session pooler refuses clients past its Pool Size (15 by default), so raise that in the Supabase
+    # dashboard (Database > Settings) before raising these on Render.
+    database_pool_size: int = 5
+    database_max_overflow: int = 10
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8081", "http://localhost:19006"]
     stress_bundle_path: Path | None = None
     # Kiwoom REST API. mock = 모의투자 server, live = 실전. Prices are read only;

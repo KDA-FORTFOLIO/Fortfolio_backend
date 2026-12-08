@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 from datetime import timedelta, timezone
 
@@ -20,6 +21,14 @@ profile_router = APIRouter(tags=["profile"])
 # A 4-digit PIN has 10,000 values, so wrong guesses must be slowed down.
 MAX_FAILED_ATTEMPTS = 5
 LOCK_DURATION = timedelta(minutes=15)
+# PIN hashes run two at a time. More threads only split the same CPU and starve the event loop,
+# so connections already checked out are not handed back and the pool times out.
+PIN_WORK = asyncio.Semaphore(2)
+
+
+async def pin_work(func, *args):
+    async with PIN_WORK:
+        return await run_in_threadpool(func, *args)
 
 
 @router.post("/enter", response_model=EnterView)
@@ -27,9 +36,12 @@ async def enter(payload: EnterInput, db: AsyncSession = Depends(get_db)) -> Ente
     """Register a new nickname with its PIN, or sign in to an existing one."""
     now = utc_now()
     player = await db.get(Player, payload.nickname)
+    # Hand the connection back while the PIN hash runs (CPU-bound, ~1 s on a small server), so a burst
+    # of sign-ins cannot empty the pool. The player stays loaded (expire_on_commit=False).
+    await db.commit()
     created = player is None
     if created:
-        player = Player(nickname=payload.nickname, pin_hash=await run_in_threadpool(hash_pin, payload.pin), failed_attempts=0)
+        player = Player(nickname=payload.nickname, pin_hash=await pin_work(hash_pin, payload.pin), failed_attempts=0)
         db.add(player)
     else:
         locked_until = player.locked_until
@@ -37,7 +49,7 @@ async def enter(payload: EnterInput, db: AsyncSession = Depends(get_db)) -> Ente
             locked_until = locked_until.replace(tzinfo=timezone.utc)
         if locked_until and locked_until > now:
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many wrong PINs; try again later")
-        if not await run_in_threadpool(pin_matches, payload.pin, player.pin_hash):
+        if not await pin_work(pin_matches, payload.pin, player.pin_hash):
             player.failed_attempts += 1
             if player.failed_attempts >= MAX_FAILED_ATTEMPTS:
                 player.failed_attempts = 0
