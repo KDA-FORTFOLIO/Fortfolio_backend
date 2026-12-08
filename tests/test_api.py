@@ -50,6 +50,13 @@ async def test_cards_come_from_bundle(client):
     assert nasdaq["display_change"] == pytest.approx(math.expm1(shock["nasdaq"]), abs=1e-6)
     rate = next(f for f in tightening["factors"] if f["code"] == "rate")
     assert rate["display_change"] == pytest.approx(shock["rate"])
+    impacts = [row["average_impact_pct"] for row in tightening["sector_impacts"]]
+    assert len(impacts) == 9 and impacts == sorted(impacts)
+    members = [m for m in get_bundle().stocks.values() if m.cell.startswith("10") and not m.etf]
+    energy_chem = next(row for row in tightening["sector_impacts"] if row["code"] == "10")
+    assert energy_chem["name"] == "에너지화학" and energy_chem["stock_count"] == len(members)
+    expected = sum(math.expm1(m.beta * get_bundle().card("tightening_shock").sector_moves[m.cell]) for m in members)
+    assert energy_chem["average_impact_pct"] == pytest.approx(expected / len(members), abs=1e-6)
     assert (await client.get("/api/v1/cards/nope")).status_code == 404
 
 
@@ -171,6 +178,11 @@ async def test_stress_test_scores_any_holdings_without_saving(client):
     assert rows["005930"]["model_source"] == "symbol" and rows["G5030"]["model_source"] == "sector"
     expected = sum(row["weight"] * row["impact_pct"] for row in rows.values())
     assert float(result["weighted_return_pct"]) == pytest.approx(expected, abs=1e-6)
+
+    # a sector ETF bought in the shop has no asset_group: it must still follow its own sector, not the market
+    etf = {"card_code": "financial_crisis", "holdings": [{"symbol": "091160", "name": "KODEX 반도체", "weight": 1}]}
+    row = (await client.post("/api/v1/stress-test", json=etf, headers=ATTACKER)).json()["impact_details"][0]
+    assert row["model_source"] == "symbol" and row["sector"] == "반도체 및 디스플레이" and "ETF" in row["reason"]
 
     assert (await client.get("/api/v1/attacks/received", headers=ATTACKER)).json() == []
     assert (await client.post("/api/v1/stress-test", json={**body, "card_code": "nope"}, headers=ATTACKER)).status_code == 404

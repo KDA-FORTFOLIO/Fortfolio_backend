@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import math
 from datetime import date
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
+
+from app.krics.taxonomy import SECTORS
+
+SECTOR_NAMES = {sector.code: sector.name for sector in SECTORS}
 
 
 class Factor(BaseModel):
@@ -44,6 +48,8 @@ class StockModel(BaseModel):
     # engine resamples calendar months shared by every stock; otherwise it
     # falls back to independent N(0, sigma^2 * T) noise.
     residuals: list[float] | None = None
+    # A sector ETF: a basket of its group (beta 1.0), left out of the per-sector stock averages.
+    etf: bool = False
 
     @property
     def market(self) -> str:
@@ -121,6 +127,29 @@ class Bundle(BaseModel):
 
     def card(self, code: str) -> Card | None:
         return next((card for card in self.cards if card.code == code), None)
+
+    @cached_property
+    def sector_impacts(self) -> dict[str, list[dict]]:
+        """Per card: each KRICS sector's average no-noise impact, expm1(beta x cell move), over its stocks; most hurt first."""
+        members: dict[str, list[StockModel]] = {}
+        for model in self.stocks.values():
+            if model.cell != "ALL" and not model.etf:
+                members.setdefault(model.cell[:2], []).append(model)
+        impacts = {}
+        for card in self.cards:
+            rows = [
+                {
+                    "code": code,
+                    "name": SECTOR_NAMES.get(code, code),
+                    "stock_count": len(models),
+                    "average_impact_pct": round(
+                        sum(math.expm1(model.beta * card.sector_moves[model.cell]) for model in models) / len(models), 6
+                    ),
+                }
+                for code, models in members.items()
+            ]
+            impacts[card.code] = sorted(rows, key=lambda row: row["average_impact_pct"])
+        return impacts
 
     @model_validator(mode="after")
     def check_consistency(self) -> "Bundle":

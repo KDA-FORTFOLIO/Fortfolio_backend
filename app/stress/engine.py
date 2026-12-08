@@ -130,6 +130,8 @@ def explain(bundle: Bundle, card: Card, item: ResolvedPosition) -> dict:
     when = "이 사건 때" if card.kind != "factor" else "이 카드에서"
     if model.cell == "ALL":
         reason = f"{name}: {when} 시장 평균 {_pct(market)}로 계산했습니다(업종 정보가 없는 종목)."
+    elif model.etf:
+        reason = f"{name}: {when} {item.sector} 업종 평균 {_pct(sector)}. 이 업종을 묶은 ETF라 그대로 따라가 예상 {_pct(model.beta * sector)}입니다."
     else:
         sector_name = item.sector or "같은 업종"
         reason = (

@@ -119,6 +119,7 @@ def _card_view(bundle: Bundle, card: Card) -> CardView:
     return CardView(
         **card.model_dump(exclude={"shock"}),
         factors=factors,
+        sector_impacts=bundle.sector_impacts[card.code],
         analysis_version=bundle.analysis_version,
     )
 

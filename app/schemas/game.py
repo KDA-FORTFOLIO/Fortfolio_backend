@@ -66,6 +66,13 @@ class SectorEffectView(BaseModel):
     narrative: str
 
 
+class SectorImpactView(BaseModel):
+    code: str
+    name: str
+    stock_count: int
+    average_impact_pct: float
+
+
 class CardView(BaseModel):
     code: str
     name: str
@@ -85,6 +92,7 @@ class CardView(BaseModel):
     extremity_top_pct: float | None
     causal_chain: list[CausalStepView]
     sector_effects: list[SectorEffectView]
+    sector_impacts: list[SectorImpactView]
     analysis_version: str
 
 

@@ -8,6 +8,8 @@ Inputs (all observed data, nothing hand-typed):
 * daily/<symbol>.csv  Date,Open,High,Low,Close,Volume (adjusted closes)
 * analysis/data/raw/factors/  FRED DGS10, NASDAQCOM, DEXKOUS, DCOILWTICO; KOSPI.csv
 * app/data/krics_stocks.csv  KRICS industry group per symbol
+* app/data/stock_sector_overrides.csv  rows with market "ETF": domestic sector ETFs and their group (our call)
+* analysis/data/raw/etf_daily.csv  their closes, from fetch_kiwoom_prices.py --output (needed when there are ETF rows)
 
 Model: the mentor's method. Sector = KRICS group x market (KOSPI / KOSDAQ; one cell across both
 when a market has fewer than 5 of the group), equal weight.
@@ -16,6 +18,8 @@ when a market has fewer than 5 of the group), equal weight.
 * event / sector cards replay the cell's real move in the card window (sector_moves)
 * factor cards: driver move -> KOSPI / KOSDAQ (b1) -> cell (b2), monthly OLS since 2006
 * noise   monthly residuals against the cell, bootstrapped by the engine
+* ETF     a basket of one group: beta 1.0 to that group's index and its own (much smaller) noise;
+          never part of a cell average, so it moves no card
 
 Cards come from analysis/card_specs.json (people write the text and dates; every
 number is computed here):
@@ -51,6 +55,8 @@ from scipy import stats
 ROOT = Path(__file__).resolve().parents[2]
 FACTOR_DIR = ROOT / "analysis" / "data" / "raw" / "factors"
 KRICS_PATH = ROOT / "app" / "data" / "krics_stocks.csv"
+OVERRIDES_PATH = ROOT / "app" / "data" / "stock_sector_overrides.csv"
+ETF_PRICES_PATH = ROOT / "analysis" / "data" / "raw" / "etf_daily.csv"
 BUNDLE_PATH = ROOT / "app" / "data" / "stress_bundle.json"
 OUTPUTS = ROOT / "analysis" / "outputs"
 
@@ -441,6 +447,62 @@ def monthly_residuals(stock_m: pd.DataFrame, beta: pd.Series, cell_of: dict) -> 
     return stock_m[index.columns] - index * beta.reindex(index.columns)
 
 
+def etf_models(prices_path: Path, ret: pd.DataFrame, stock_m: pd.DataFrame, cell_of: dict, group_name: dict, pool) -> dict:
+    """Bundle entries for the domestic sector ETFs (market "ETF" in stock_sector_overrides.csv).
+
+    Without an entry an ETF takes the whole-market move and single-stock noise. Its cell is whichever
+    index of its group (KOSPI, KOSDAQ or both) its daily returns follow most closely. ETFs are not in
+    cell_of, so they never move a cell average or a card.
+
+    Beta is 1.0, not the daily beta the stocks get: a large-cap basket's daily beta to an equal-weight
+    index runs 1.1 to 1.45, and over the 47 card windows that missed the real ETF moves by 5.0 log
+    points on average against 4.3 for 1.0 (2026-12-08, 15 ETFs).
+    """
+    etfs = pd.read_csv(OVERRIDES_PATH, dtype=str)
+    etfs = etfs[etfs["market"] == "ETF"].set_index("symbol")
+    if etfs.empty:
+        return {}
+    if not prices_path.exists():
+        raise SystemExit(f"ETF rows in {OVERRIDES_PATH.name} need prices: run fetch_kiwoom_prices.py --output {prices_path}")
+    px = pd.read_csv(prices_path, dtype={"ticker": str}, parse_dates=["date"])
+    px = px[(px["volume"] > 0) & (px["close"] > 0)].pivot(index="date", columns="ticker", values="close")
+    etf_ret = np.log(px).diff()
+    etf_m = np.log(px.groupby(px.index.to_period("M")).last()).diff()
+
+    cells = pd.Series(cell_of)
+    group_all = cells.str.split("|").str[0] + "|ALL"
+
+    def indexes(frame: pd.DataFrame) -> pd.DataFrame:
+        """Equal-weight index per cell and per whole group ("<group>|ALL")."""
+        both = pd.concat([frame.T.groupby(cells).mean().T, frame.T.groupby(group_all).mean().T], axis=1)
+        return both.loc[:, ~both.columns.duplicated()]
+
+    daily_idx = indexes(ret.loc[ret.index.max() - pd.DateOffset(years=BETA_YEARS):, cells.index])
+    month_idx = indexes(stock_m[cells.index])
+    out = {}
+    for symbol, etf in etfs.iterrows():
+        if symbol not in px:
+            raise SystemExit(f"{symbol} {etf['name']}: no prices in {prices_path}")
+        fits = []
+        for cell in [c for c in daily_idx.columns if c.split("|")[0] == etf["group_code"]]:
+            both = pd.concat([etf_ret[symbol], daily_idx[cell]], axis=1, keys=["y", "x"]).dropna()
+            if len(both) >= MIN_BETA_DAYS:
+                fits.append((both["y"].corr(both["x"]), cell))
+        if not fits:
+            raise SystemExit(f"{symbol} {etf['name']}: fewer than {MIN_BETA_DAYS} days shared with group {etf['group_code']}")
+        corr, cell = max(fits)
+        resid = (etf_m[symbol] - month_idx[cell]).reindex(pool)
+        if resid.notna().sum() < MIN_MONTHS:
+            raise SystemExit(f"{symbol} {etf['name']}: fewer than {MIN_MONTHS} months of prices")
+        out[symbol] = stock_json(
+            etf["name"], group_name[etf["group_code"]], cell, 1.0, resid.std(),
+            (resid - resid.mean()).values if resid.notna().all() else None,
+        )
+        out[symbol]["etf"] = True
+        print(f"  ETF {symbol} {etf['name']:<22} {cell:<12} daily corr {corr:.2f}  sigma {resid.std():.3f}  months {resid.notna().sum()}")
+    return out
+
+
 def window_move(daily: pd.DataFrame, start, end) -> pd.Series:
     """Log move of every stock that traded in [start, end], from the last close before start."""
     a, b = pd.Timestamp(start), pd.Timestamp(end)
@@ -463,7 +525,7 @@ def event_moves(move: pd.Series, cell_of: dict, market_of: dict, groups) -> tupl
     sectors = {"ALL": float(move.mean())}
     for g in groups:
         sectors[f"{g}|ALL"] = float(group.get(g, move.mean()))
-    for c in set(cell_of.values()):
+    for c in sorted(set(cell_of.values())):  # sorted: the same bundle text on every build
         g = c.split("|")[0]
         enough = c in cell.index and cell.at[c, "size"] >= MIN_CELL
         sectors[c] = float(cell.at[c, "mean"]) if enough else sectors[f"{g}|ALL"]
@@ -720,6 +782,8 @@ def build(args) -> None:
             name, group_name.get(group_of[symbol]), cell_of[symbol], beta[symbol], sigma[symbol],
             (r - r.mean()).values if r.notna().all() else None,
         )
+    etfs = etf_models(args.etf_prices, ret, stock_m, cell_of, group_name, pool)
+    stocks.update(etfs)  # after the stocks, so a PR diff shows them as one block
     members = {}
     for symbol in cell_of:
         members.setdefault(group_of[symbol], []).append(symbol)
@@ -779,7 +843,8 @@ def build(args) -> None:
             "생존자 편향 있음). 업종 = KRICS 중분류 × 시장(코스피·코스닥, 한 시장에 5종목 미만이면 합침), 동일가중. "
             "사건·업종 카드: 그 기간 실제 업종 움직임(sector_moves)을 그대로 재생. 요인 카드: 요인 → 코스피·코스닥 → 업종 "
             f"월간 베타({FIT_START}~). 종목: 최근 {BETA_YEARS}년 일간 수익률로 잰 자기 업종(자신 제외) 베타, 흔들림은 업종 대비 "
-            f"월간 잔차(최근 {RESIDUAL_MONTHS}개월 전부 있는 종목만, 나머지는 σ√T 정규분포). 요인 표시값: FRED DGS10·NASDAQCOM·"
+            f"월간 잔차(최근 {RESIDUAL_MONTHS}개월 전부 있는 종목만, 나머지는 σ√T 정규분포). "
+            f"ETF {len(etfs)}개(etf: true): 국내 섹터 ETF, 키움 수정주가, 자기 KRICS 중분류 지수를 베타 1.0으로 따르고 흔들림은 그 지수 대비 월간 잔차(업종 평균에는 넣지 않음). 요인 표시값: FRED DGS10·NASDAQCOM·"
             "DEXKOUS·DCOILWTICO·VIXCLS, 코스피·코스닥(야후), 상하이종합(야후). 카드 문구·기간은 analysis/card_specs.json, 숫자는 모두 데이터에서 계산."
         ),
         residual_months=[str(p) for p in pool],
@@ -835,6 +900,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--daily", type=Path, required=True)
     parser.add_argument("--listing", type=Path, required=True)
+    parser.add_argument("--etf-prices", type=Path, default=ETF_PRICES_PATH)
     parser.add_argument("--out", type=Path, default=BUNDLE_PATH)
     parser.add_argument("--backtest", action="store_true")
     build(parser.parse_args())

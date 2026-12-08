@@ -45,6 +45,19 @@ def test_overrides_file_is_valid():
     read_rows(DEFAULT_OVERRIDES_PATH, "manual")
 
 
+def test_every_master_etf_has_a_bundle_model():
+    """An ETF with no entry of its own would take the whole-market move and single-stock noise."""
+    from app.stress.bundle import get_bundle
+
+    bundle = get_bundle()
+    etfs = [row for row in read_rows(DEFAULT_OVERRIDES_PATH, "manual") if row["market"] == "ETF"]
+    assert etfs
+    for row in etfs:
+        model = bundle.stocks[row["symbol"]]
+        assert model.etf and model.beta == 1.0 and model.cell.startswith(row["group_code"]), row["symbol"]
+        assert model.sigma < bundle.market_fallback.sigma, row["symbol"]
+
+
 def test_read_rows_rejects_unknown_group(tmp_path):
     path = tmp_path / "bad.csv"
     path.write_text("symbol,name,market,group_code,classified_on\n005930,삼성전자,KOSPI,9999,\n", encoding="utf-8")

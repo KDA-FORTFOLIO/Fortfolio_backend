@@ -143,11 +143,11 @@ export async function enter(nickname, pin) {
 - 요인 카드: 요인 → 코스피·코스닥 → 업종으로 베타를 이어 곱해요.
 - 업종 베타는 최근 3년 일간 수익률로 잰, 업종이 1% 움직일 때 그 종목이 움직이는 비율이에요.
 
-카드 목록은 `GET /api/v1/cards`예요. 지금 48장이고, `kind`로 나눠요. **신뢰도가 낮은 카드는 내보내지 않아요**(2026-12-07). 그래서 요인 카드(`factor`)는 지금 없어요.
+카드 목록은 `GET /api/v1/cards`예요. 지금 47장이고, `kind`로 나눠요. **신뢰도가 낮은 카드는 내보내지 않아요**(2026-12-07). 그래서 요인 카드(`factor`)는 지금 없어요.
 
 | kind | 장수 | 뜻 | 카드 코드 |
 |---|---|---|---|
-| `event` | 47 | 실제 있었던 기간을 그대로 재생 | `tightening_shock`, `financial_crisis`, `pandemic`, `war_outbreak`, `us_downgrade`, `taper_tantrum`, `yuan_devaluation`, `brexit_vote`, `trade_war`, `svb_collapse`, `yen_carry_unwind`, `memory_winter`, `dotcom_crash`, `sept11`, `card_crisis`, `china_shock_2004`, `emerging_selloff_2006`, `shanghai_crash_2007`, `euro_debt_2010`, `tohoku_quake`, `china_crash_2016`, `volatility_shock_2018`, `tariff_shock_2025`, `subprime_2007`, `euro_debt_2011`, `euro_debt_2012`, `trade_talks_2019`, `higher_for_longer_2023`, `japan_export_curbs`, `china_tightening_2010`, `kim_jongil_death_2011`, `note7_turmoil_2016`, `fed_tightening_2018`, `covid_second_wave_2020`, `retail_frenzy_2021`, `ai_bubble_fear_2025`, `mideast_missile_2006`, `bear_stearns_funds_2007`, `swine_flu_2009`, `arab_spring_2011`, `fire_and_fury_2017`, `msci_outflow_2019`, `covid_korea_2020`, `us_election_2020`, `iran_israel_2024`, `tax_reform_2025`, `midterm_ai_rout_2026` |
+| `event` | 46 | 실제 있었던 기간을 그대로 재생 | `tightening_shock`, `financial_crisis`, `pandemic`, `war_outbreak`, `us_downgrade`, `taper_tantrum`, `yuan_devaluation`, `brexit_vote`, `trade_war`, `svb_collapse`, `yen_carry_unwind`, `memory_winter`, `dotcom_crash`, `sept11`, `card_crisis`, `china_shock_2004`, `emerging_selloff_2006`, `shanghai_crash_2007`, `euro_debt_2010`, `tohoku_quake`, `china_crash_2016`, `volatility_shock_2018`, `tariff_shock_2025`, `subprime_2007`, `euro_debt_2011`, `euro_debt_2012`, `trade_talks_2019`, `higher_for_longer_2023`, `japan_export_curbs`, `china_tightening_2010`, `kim_jongil_death_2011`, `note7_turmoil_2016`, `fed_tightening_2018`, `covid_second_wave_2020`, `retail_frenzy_2021`, `ai_bubble_fear_2025`, `mideast_missile_2006`, `bear_stearns_funds_2007`, `swine_flu_2009`, `fire_and_fury_2017`, `msci_outflow_2019`, `covid_korea_2020`, `us_election_2020`, `iran_israel_2024`, `tax_reform_2025`, `midterm_ai_rout_2026` |
 | `sector` | 1 | 한 업종만 시장보다 따로 크게 움직인 사건. 그 몫은 `sector_effects`에 설명으로 와요(피해 계산에는 이미 들어 있어요) | `pf_credit_crunch` |
 | `factor` | 0 | 한 변수가 석 달 동안 크게 움직이는 가상 상황, 강도 4단계. 신뢰도가 낮아 지금은 내보내지 않아요 | |
 
@@ -159,6 +159,18 @@ export async function enter(nickname, pin) {
   - 그 사건을 다시 돌려 봐요. 종목마다 자기 움직임은 빼고, 업종의 실제 움직임과 사건 전 3년 업종 베타로 계산해서 무작위 10종목 마을의 실제 피해와 비교해요.
   - 오차가 실제 크기의 25% 이내면 `high`, 50% 이내면 `medium`이에요. 지금 `high` 22, `medium` 26장이에요.
   - 화면에 그대로 보여 주는 걸 권해요.
+- `sector_impacts`: KRICS 대분류 9개 업종이 이 카드에서 **평균적으로** 얼마나 다치는지예요(2026-12-08). 가장 크게 다치는 업종이 맨 앞이에요.
+  - 값은 그 업종의 지금 상장 종목마다 `업종 베타 × 그때 업종 움직임`을 피해로 바꿔 평균 낸 거예요. 실제 공격은 종목 고유 흔들림이 더해져서 매번 달라요. 화면에는 "평균"이라고 써 주세요.
+  - `average_impact_pct`는 비율이에요(`-0.36`은 −36%). `code`는 KRICS 대분류 코드라 `krics_sectors`와 맞아요.
+
+```json
+"sector_impacts": [
+  {"code": "90", "name": "미디어·콘텐츠", "stock_count": 135, "average_impact_pct": -0.40},
+  {"code": "50", "name": "정보기술", "stock_count": 573, "average_impact_pct": -0.36},
+  "...",
+  {"code": "10", "name": "에너지화학", "stock_count": 74, "average_impact_pct": -0.10}
+]
+```
 
 ### 4-1. 공격: `POST /api/v1/attacks`
 
@@ -216,7 +228,7 @@ export async function enter(nickname, pin) {
   - `stock`: 종목 베타가 1이 아니라서 생긴 몫
   - `top_factor`: 셋 중 가장 큰 것
   - `impact_pct`와 다른 건 종목 고유 흔들림 때문이에요.
-- **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목). `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
+- **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목과 섹터 ETF 15개). ETF는 `reason`이 "이 업종을 묶은 ETF라 그대로 따라가"로 나와요. `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
 - 지난 공격은 `GET /api/v1/attacks/{id}`로 다시 열어요. 방어자에게만 `holdings`가 채워져 와요.
 
 `impact_details[].sector`("반도체 및 디스플레이")는 모델 B가 쓰는 KRICS 중분류 이름이라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
@@ -251,7 +263,7 @@ export async function enter(nickname, pin) {
 ```
 
 - `market_cap`은 원 단위 정수예요. 계산식은 상장주식수 × **전일 종가**예요. 서버가 하루 한 번 키움에서 받아 와요. 첫 갱신 전에는 `null`이고, 목록 맨 뒤에 와요.
-- ETF는 아직 없어요.
+- 국내 섹터 ETF 15개가 같은 목록에 있어요(KODEX 반도체, KODEX 은행, KODEX 2차전지산업 등). `market`이 `"ETF"`이고, 업종은 그 ETF가 담은 업종이에요. 매수·매도·시세·차트·공격이 개별주와 똑같이 돼요. KODEX 200 같은 시장 ETF와 인버스·레버리지·해외 ETF는 없어요.
 
 ### 5-3. 차트: `GET /api/v1/charts/{symbol}?interval=minute|day`
 
@@ -322,7 +334,7 @@ export async function enter(nickname, pin) {
 - `quantity`는 1 이상의 정수예요.
 - 매도하면 `realized_pnl`이 와요. 실현 손익 = (판 가격 − 평균 매입가) × 수량 − 매도 수수료 − 세금. 매수 수수료는 평균 매입가에 넣지 않아요.
 - 체결되면 `GET /portfolio/me`의 건물이 바뀌어요. 여기서 `price`는 **평균 매입가**, `market_value`는 매입 금액이에요.
-- 409: 현금이나 보유 수량이 모자라요. 404: 종목 마스터에 없는 종목(ETF는 아직 없어요). 503: 키움 시세를 못 받았어요.
+- 409: 현금이나 보유 수량이 모자라요. 404: 종목 마스터에 없는 종목(섹터 ETF 15개 말고 다른 ETF 포함). 503: 키움 시세를 못 받았어요.
 - 주문 내역: `GET /api/v1/orders/me` (최신순 100건)
 - 마을은 주문으로만 바뀌어요. 현금으로 건물(주식)을 사서 마을을 만들어요. 예전 `PUT /portfolio/me`는 없어졌어요(405).
 
@@ -336,7 +348,9 @@ export async function enter(nickname, pin) {
 
 ## 10. PvP
 
-화면 흐름: "공격 상대 찾기" → 목록 또는 닉네임 검색 → 상대 마을 → 카드 6장 중 하나 골라 공격.
+화면 흐름(둘러보기): "전투"를 누르면 무작위 상대 마을 하나를 바로 보여 줘요. "다음"을 누르면 다른 마을, "공격하기"를 누르면 카드 6장 중 하나를 골라 공격해요. 닉네임 검색으로 특정 상대를 바로 열 수도 있어요.
+
+- 앱은 1번 목록(20개)을 받아 한 곳씩 보여 주고, 다 보면 1번을 다시 불러요(직전 마을은 빼고).
 
 1. **상대 목록:** `GET /api/v1/villages` → 건물이 있는 다른 마을 최대 20개(무작위): `[{ "owner_id": "개미왕", "buildings": 3 }]`. 새로고침하면 다른 20명이 나와요.
 2. **닉네임 검색:** `GET /api/v1/villages?q=개미` → 닉네임에 `q`가 들어간 마을 최대 20개예요. 정확히 같은 닉네임, 짧은 닉네임이 먼저 와요. 모양은 1번과 같아요. `q`는 1~16자이고, 빈 문자열은 `422`라서 검색어가 비면 1번을 부르세요. 건물이 없는 플레이어와 나 자신은 나오지 않아요.
@@ -413,4 +427,4 @@ localStorage.removeItem("token");
 ## 13. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.
-- ETF
+- 시장 ETF(KODEX 200 등)와 인버스·레버리지·해외 ETF
