@@ -55,7 +55,11 @@ def test_same_seed_replays_same_attack(bundle):
     card = bundle.card("pandemic")
     positions = [Position("005930", "삼성전자", 0.6), Position("003490", "대한항공", 0.4)]
     assert play_card(bundle, card, positions, seed=42) == play_card(bundle, card, positions, seed=42)
-    assert play_card(bundle, card, positions, seed=42) != play_card(bundle, card, positions, seed=43)
+    other = play_card(bundle, card, positions, seed=43)
+    if bundle.params.game_noise_scale > 0:
+        assert play_card(bundle, card, positions, seed=42) != other  # another seed draws other months
+    else:
+        assert play_card(bundle, card, positions, seed=42) == other  # no luck: every attack gives the same result
 
 
 def test_unmodeled_holding_gets_no_impact_and_says_why():
