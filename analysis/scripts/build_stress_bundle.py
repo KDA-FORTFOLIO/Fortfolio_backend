@@ -15,7 +15,10 @@ Model: the mentor's method. Sector = KRICS group x market (KOSPI / KOSDAQ; one c
 when a market has fewer than 5 of the group), equal weight.
   stock log move = beta_i x sector move of its cell (+ the stock's own noise in the game)
 * beta_i  daily beta to its cell index without itself, last 3 years (1.0 below 120 days)
-* event / sector cards replay the cell's real move in the card window (sector_moves)
+* event / sector cards replay the cell's real move in the card window (sector_moves):
+          each card's top and bottom 2.5% of stock moves are pressed to the cut-off, and a
+          cell's mean counts 5 extra stocks at the card's all-stock move, so a thin or
+          runaway-led sector leans on the market (dot-com real estate: 2 stocks, +71% -> -36%)
 * factor cards: driver move -> KOSPI / KOSDAQ (b1) -> cell (b2), monthly OLS since 2006
 * noise   monthly residuals against the cell, bootstrapped by the engine
 * ETF     a basket of one group: beta 1.0 to that group's index and its own (much smaller) noise;
@@ -400,6 +403,8 @@ DRIVERS = {
 }
 INDEXES = {"KOSPI": ("KOSPI", "kospi"), "KOSDAQ": ("KOSDAQ", "kosdaq")}
 MIN_CELL = 5  # a group with fewer listed stocks than this in either market is one cell across both
+TAIL = 0.025  # each card's top and bottom share of stock moves, pressed to the cut-off before any average
+PRIOR_STOCKS = 5  # extra stocks at the card's all-stock move in every sector average
 BETA_YEARS = 3
 MIN_BETA_DAYS = 120
 CHAIN_MIN_MONTHS = 24
@@ -517,18 +522,39 @@ def weighted_mean(values: dict, weights: Counter) -> float:
     return sum(v * weights[k] for k, v in values.items()) / total
 
 
+def press_tails(move: pd.Series) -> pd.Series:
+    """Every stock move of one card, its top and bottom TAIL pressed to the cut-off (no stock dropped).
+
+    In the 2022 tightening card three utilities that later turned out to be manipulated rose 64-171%
+    and lifted the 12-stock sector to +19% (median +0.4%); pressed, they count as +47%.
+    """
+    return move.clip(move.quantile(TAIL), move.quantile(1 - TAIL))
+
+
+def prior_mean(total, count, toward: float):
+    """Mean of `count` moves summing to `total`, with PRIOR_STOCKS extra moves at `toward` (the market).
+
+    Weight on the sector's own stocks: 2 -> 29%, 12 -> 71%, 155 -> 97%. Cells are split by today's
+    listing, but an old event saw far fewer stocks: dot-com real estate was 2 stocks, one of them a
+    textile maker then, and played +71% for all 31 of today's real-estate stocks.
+    """
+    return (total + PRIOR_STOCKS * toward) / (count + PRIOR_STOCKS)
+
+
 def event_moves(move: pd.Series, cell_of: dict, market_of: dict, groups) -> tuple[dict, dict]:
-    """Sector moves (per cell, 'group|ALL' and 'ALL') and market moves of one real window, equal weight."""
-    move = move[[s for s in move.index if s in cell_of]]
-    group = move.groupby(lambda s: cell_of[s].split("|")[0]).mean()
-    cell = move.groupby(lambda s: cell_of[s]).agg(["mean", "size"])
-    sectors = {"ALL": float(move.mean())}
+    """Sector moves (per cell, 'group|ALL' and 'ALL') and market moves of one real window, equal weight,
+    after press_tails; each sector mean leans on 'ALL' through prior_mean."""
+    move = press_tails(move[[s for s in move.index if s in cell_of]])
+    market = float(move.mean())
+    group = move.groupby(lambda s: cell_of[s].split("|")[0]).agg(["sum", "size"])
+    cell = move.groupby(lambda s: cell_of[s]).agg(["sum", "size"])
+    sectors = {"ALL": market}
     for g in groups:
-        sectors[f"{g}|ALL"] = float(group.get(g, move.mean()))
+        sectors[f"{g}|ALL"] = float(prior_mean(group.at[g, "sum"], group.at[g, "size"], market)) if g in group.index else market
     for c in sorted(set(cell_of.values())):  # sorted: the same bundle text on every build
         g = c.split("|")[0]
         enough = c in cell.index and cell.at[c, "size"] >= MIN_CELL
-        sectors[c] = float(cell.at[c, "mean"]) if enough else sectors[f"{g}|ALL"]
+        sectors[c] = float(prior_mean(cell.at[c, "sum"], cell.at[c, "size"], market)) if enough else sectors[f"{g}|ALL"]
     markets = {m: float(move[[s for s in move.index if market_of[s] == m]].mean()) for m in INDEXES}
     markets["ALL"] = sectors["ALL"]
     return sectors, markets
@@ -627,13 +653,15 @@ def chain_predict(ch, d, move, syms, cell_of, market_of, steps=3, down=False) ->
 
 def replay_check(spec, daily, ret, stock_m, cell_of, rng) -> tuple[pd.DataFrame, dict]:
     """The event card replayed on its own event, honestly: each stock gets beta (3 years before the event,
-    daily) x its cell's move in the event from the OTHER members. Graded on random 10-stock villages."""
+    daily) x its cell's move in the event from the OTHER members, averaged the way event_moves does
+    (press_tails, prior_mean). Graded against the real, unpressed moves on random 10-stock villages."""
     start, end = pd.Timestamp(spec["baseline"]["start"]), pd.Timestamp(spec["baseline"]["end"])
     move = window_move(daily, start, end)
     move = move[[s for s in move.index if s in cell_of]]
+    pressed = press_tails(move)
     cells = move.index.map(cell_of)
-    s_sum, s_n = move.groupby(cells).transform("sum"), move.groupby(cells).transform("size")
-    loo = ((s_sum - move) / (s_n - 1)).where(s_n > 1)
+    s_sum, s_n = pressed.groupby(cells).transform("sum"), pressed.groupby(cells).transform("size")
+    loo = prior_mean(s_sum - pressed, s_n - 1, float(pressed.mean())).where(s_n > 1)
     pre = ret.loc[start - pd.DateOffset(years=BETA_YEARS):start - pd.Timedelta(days=1)]
     beta = sector_betas(pre, cell_of)
     pre_m = stock_m.loc[str((start - pd.DateOffset(years=BETA_YEARS)).to_period("M")):str(start.to_period("M") - 1)]
@@ -841,7 +869,9 @@ def build(args) -> None:
         notes=(
             f"build_stress_bundle.py, 기준 {last_full}. 주가: trackit daily(수정주가, 거래량 0인 날 제외, 현재 상장 종목만이라 "
             "생존자 편향 있음). 업종 = KRICS 중분류 × 시장(코스피·코스닥, 한 시장에 5종목 미만이면 합침), 동일가중. "
-            "사건·업종 카드: 그 기간 실제 업종 움직임(sector_moves)을 그대로 재생. 요인 카드: 요인 → 코스피·코스닥 → 업종 "
+            "사건·업종 카드: 그 기간 실제 업종 움직임(sector_moves)을 재생. 카드마다 종목 움직임의 위아래 "
+            f"{100 * TAIL:g}%는 경계값으로 누르고, 업종 평균에는 그 카드의 전체 평균만큼 움직인 가상 종목 {PRIOR_STOCKS}개를 "
+            "더해 종목이 적은 업종이 한두 종목에 끌려가지 않게 함. 요인 카드: 요인 → 코스피·코스닥 → 업종 "
             f"월간 베타({FIT_START}~). 종목: 최근 {BETA_YEARS}년 일간 수익률로 잰 자기 업종(자신 제외) 베타, 흔들림은 업종 대비 "
             f"월간 잔차(최근 {RESIDUAL_MONTHS}개월 전부 있는 종목만, 나머지는 σ√T 정규분포). "
             f"ETF {len(etfs)}개(etf: true): 국내 섹터 ETF, 키움 수정주가, 자기 KRICS 중분류 지수를 베타 1.0으로 따르고 흔들림은 그 지수 대비 월간 잔차(업종 평균에는 넣지 않음). 요인 표시값: FRED DGS10·NASDAQCOM·"
