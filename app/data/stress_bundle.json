@@ -44,7 +44,7 @@
     }
   ],
   "params": {
-    "game_noise_scale": 1.0
+    "game_noise_scale": 0.0
   },
   "sector_fallbacks": {
     "8020": {
