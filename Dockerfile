@@ -20,5 +20,6 @@ USER appuser
 
 EXPOSE 8000
 
-# Render sets PORT. Migrations run before the server so a deploy brings the schema with it.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Render sets PORT. Migrations and the stock master load run before the server, so a deploy brings the
+# schema and the stocks in app/data with it (upsert only, nothing is deleted). Either failing stops the deploy.
+CMD ["sh", "-c", "alembic upgrade head && python -m app.krics load && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

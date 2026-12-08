@@ -72,7 +72,7 @@ Players call `POST /api/v1/auth/enter` with a nickname and a 4-digit PIN: a new 
 
 ## Deployment (Render + Supabase)
 
-`render.yaml` defines one Docker web service. On start the container runs `alembic upgrade head` and then uvicorn, so a merged migration is applied to the shared database on the next deploy: review migrations carefully and back up with `pg_dump` before destructive ones.
+`render.yaml` defines one Docker web service. On start the container runs `alembic upgrade head`, then `python -m app.krics load`, then uvicorn. The load upserts the stock master from `app/data` (no `--prune`, so nothing is deleted; market caps are left alone), so a merged CSV change reaches the shared database on the next deploy, and so does a merged migration: review migrations carefully and back up with `pg_dump` before destructive ones.
 
 1. Supabase: copy the **Session pooler** connection string (Dashboard > Connect). The transaction pooler (port 6543) is not compatible with asyncpg's prepared statements.
 2. Render: New > Blueprint, pick this repository, and enter `DATABASE_URL`, `CORS_ORIGINS` (include the frontend's address), `KIWOOM_APP_KEY` and `KIWOOM_SECRET_KEY` when prompted. Pushing to `main` redeploys.
