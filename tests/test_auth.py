@@ -43,3 +43,12 @@ async def test_wrong_pin_rejected_then_locked(client):
 )
 async def test_bad_nickname_or_pin_shape_rejected(client, body):
     assert (await client.post(ENTER, json=body)).status_code == 422
+
+
+async def test_signing_in_again_ends_a_cached_token(client, monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "production")
+    first = (await client.post(ENTER, json={"nickname": "캐시왕", "pin": "1234"})).json()["token"]
+    old = {"Authorization": f"Bearer {first}"}
+    assert (await client.get("/api/v1/auth/me", headers=old)).status_code == 200  # now cached
+    await client.post(ENTER, json={"nickname": "캐시왕", "pin": "1234"})
+    assert (await client.get("/api/v1/auth/me", headers=old)).status_code == 401

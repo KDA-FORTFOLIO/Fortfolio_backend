@@ -7,7 +7,7 @@ from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import current_user_id, hash_pin, hash_token, pin_matches
+from app.core.auth import current_user_id, forget_tokens, hash_pin, hash_token, pin_matches
 from app.db.models import Player, PushSubscription
 from app.db.models.game import utc_now
 from app.db.session import get_db
@@ -54,6 +54,7 @@ async def enter(payload: EnterInput, db: AsyncSession = Depends(get_db)) -> Ente
     except IntegrityError:  # someone registered the same nickname a moment earlier
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Nickname was just taken; try again")
+    forget_tokens(player.nickname)  # the previous device's token stops working right away
     return EnterView(nickname=player.nickname, token=token, created=created)
 
 

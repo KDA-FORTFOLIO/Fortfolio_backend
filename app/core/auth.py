@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import secrets
+import time
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -13,6 +14,18 @@ from app.db.session import get_db
 
 bearer = HTTPBearer(auto_error=False)
 PIN_ITERATIONS = 100_000
+
+# Token hash -> (nickname, expiry), so a request skips a database round trip. Only valid tokens go in,
+# at most one per player; POST /auth/enter drops the replaced one.
+# shortcut: one process only (the Dockerfile runs one uvicorn); with several workers a replaced token
+# keeps working on the others for up to TOKEN_CACHE_SECONDS, so move this to a shared store then.
+TOKEN_CACHE_SECONDS = 60
+_token_cache: dict[str, tuple[str, float]] = {}
+
+
+def forget_tokens(nickname: str) -> None:
+    for key in [key for key, (name, _) in _token_cache.items() if name == nickname]:
+        del _token_cache[key]
 
 
 def hash_pin(pin: str) -> str:
@@ -46,10 +59,13 @@ async def current_user_id(
     if user_id:
         return str(user_id)
     if credentials:
-        nickname = await db.scalar(
-            select(Player.nickname).where(Player.token_hash == hash_token(credentials.credentials))
-        )
+        token_hash = hash_token(credentials.credentials)
+        cached = _token_cache.get(token_hash)
+        if cached and cached[1] > time.monotonic():
+            return cached[0]
+        nickname = await db.scalar(select(Player.nickname).where(Player.token_hash == token_hash))
         if nickname:
+            _token_cache[token_hash] = (nickname, time.monotonic() + TOKEN_CACHE_SECONDS)
             return nickname
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token is invalid or was replaced by a newer sign-in")
     if settings.debug_identity_enabled and x_debug_user_id:

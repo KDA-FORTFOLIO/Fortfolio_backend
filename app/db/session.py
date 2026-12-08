@@ -5,7 +5,9 @@ from app.core.config import settings
 engine = create_async_engine(
     settings.async_database_url,
     connect_args=settings.database_connect_args,
-    pool_pre_ping=True,
+    # The database is far from the server (each round trip ~0.1 s), so no ping before every request.
+    # Connections older than 5 minutes are replaced instead, before a pooler or NAT drops them idle.
+    pool_recycle=300,
 )
 SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
