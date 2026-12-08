@@ -57,14 +57,14 @@ export async function enter(nickname, pin) {
 
 | 응답 | 뜻 |
 |---|---|
-| 200 `{ "nickname": "개미왕", "token": "...", "created": true }` | 새 닉네임을 등록했어요 (`created: false`면 기존 플레이어로 들어간 거예요) |
+| 200 `{ "nickname": "개미왕", "icon": null, "token": "...", "created": true }` | 새 닉네임을 등록했어요 (`created: false`면 기존 플레이어로 들어간 거예요) |
 | 401 | 이미 있는 닉네임인데 PIN이 틀렸어요. "이미 쓰는 닉네임이거나 PIN이 틀렸어요"라고 보여주세요 |
 | 429 | PIN을 5번 틀려서 15분 동안 잠겼어요 |
 | 422 | 닉네임은 한글·영문·숫자·`_`로 2–16자, PIN은 숫자 4자리여야 해요 |
 
 - 받은 `token`을 `localStorage`에 두고 모든 요청에 `Authorization: Bearer <token>`으로 붙여요.
 - 다른 기기에서 같은 닉네임으로 들어가면 예전 토큰은 401이 나요. 그때 입장 화면으로 보내면 돼요.
-- 앱을 열 때 `GET /api/v1/auth/me`로 토큰이 아직 유효한지 확인할 수 있어요(`{ "nickname": "개미왕" }`).
+- 앱을 열 때 `GET /api/v1/auth/me`로 토큰이 아직 유효한지 확인할 수 있어요(`{ "nickname": "개미왕", "icon": "battle" }`). `icon`은 프로필 아이콘이에요(13장).
 - 닉네임이 곧 플레이어 ID예요. 포트폴리오의 `owner_id`, 공격의 `defender_id`에 닉네임을 써요.
 
 **알아둘 규칙**
@@ -387,7 +387,7 @@ export async function enter(nickname, pin) {
 6. **받은 공격 기록:** `GET /api/v1/attacks/received` → 최신순 50건. 하나를 열 때는 `GET /api/v1/attacks/{id}`.
 
 ```json
-[{ "id": "…", "attacker_id": "개미왕", "defender_id": "나", "attacked_at": "…", "card_codes": ["financial_crisis", "brexit_vote", "pandemic"], "card_names": ["금융위기", "브렉시트", "팬데믹"], "weighted_return_pct": "-0.61", "destruction_pct": "0.61", "stars": 2, "loss": "12000.00000000" }]
+[{ "id": "…", "attacker_id": "개미왕", "attacker_icon": "battle", "defender_id": "나", "attacked_at": "…", "card_codes": ["financial_crisis", "brexit_vote", "pandemic"], "card_names": ["금융위기", "브렉시트", "팬데믹"], "weighted_return_pct": "-0.61", "destruction_pct": "0.61", "stars": 2, "loss": "12000.00000000" }]
 ```
 
 - 공격받으면 별만큼 현금을 잃고, 현금이 모자라면 종목이 팔려 부서진 건물이 생겨요(4-1).
@@ -451,7 +451,24 @@ await api("/push/subscription", { method: "DELETE" }).catch(() => {});
 localStorage.removeItem("token");
 ```
 
-## 13. 아직 백엔드에 없는 것
+## 13. 프로필 아이콘과 친구 (2026-12-08)
+
+**프로필 아이콘**
+- `PUT /api/v1/profile/me` `{"icon": "battle"}` → `{ "nickname": "개미왕", "icon": "battle" }`. 서버에 저장돼서 다른 기기에서도 같아요.
+- `icon`은 앱의 아이콘 키(`BADGES` 키, 키우마 자세 `hello`·`point`…)예요. 서버는 목록을 모르고 영문 소문자·숫자·`_`·`-` 1~32자만 확인해요(아니면 `422`). 모르는 키가 오면 앱이 기본 그림으로 보여 주세요.
+- 고르기 전에는 `null`이에요. `GET /auth/me`, `POST /auth/enter`, 친구 목록, 받은 공격(`attacker_icon`)에 같이 와요.
+- 마을 이름은 지금처럼 앱(`localStorage`)에만 있어요. 서버에 저장하지 않아요.
+
+**친구**
+- `GET /api/v1/friends` → `{ "friends": [...], "incoming": [...], "outgoing": [...] }`. 줄마다 `{ "nickname", "icon", "buildings" }`이고 닉네임 순이에요. `incoming`은 내가 받은 요청, `outgoing`은 내가 보낸 요청이에요.
+- `POST /api/v1/friends` `{"nickname": "고래"}` → `{"status": "requested"}`. 상대가 이미 나에게 요청했으면 바로 `{"status": "friends"}`예요.
+  - 없는 닉네임 `404`, 나 자신이거나 닉네임 형식이 틀리면 `422`, 이미 친구이거나 이미 보냈으면 `409`.
+- `POST /api/v1/friends/{닉네임}/accept` → `{"status": "friends"}`. 그 사람이 보낸 요청이 없으면 `404`.
+- `DELETE /api/v1/friends/{닉네임}` → `{"status": "removed"}`. 친구 삭제, 받은 요청 거절, 보낸 요청 취소 모두 이거예요. 양쪽 목록에서 다 없어져요. 없으면 `404`.
+  - `?pending=true`를 붙이면 요청만 지워요. 그 사이 친구가 됐으면 지우지 않고 `409`예요.
+- 친구는 바로가기 목록이에요. 친구가 아니어도 마을 구경(`GET /villages/{id}`)과 공격은 그대로 돼요.
+
+## 14. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.
 - 인버스·레버리지·채권·원자재·해외 ETF

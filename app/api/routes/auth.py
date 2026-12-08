@@ -11,9 +11,10 @@ from app.core.auth import current_user_id, forget_tokens, hash_pin, hash_token, 
 from app.db.models import Player, PushSubscription
 from app.db.models.game import utc_now
 from app.db.session import get_db
-from app.schemas.auth import EnterInput, EnterView, MeView
+from app.schemas.auth import EnterInput, EnterView, MeView, ProfileInput
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+profile_router = APIRouter(tags=["profile"])
 
 # A 4-digit PIN has 10,000 values, so wrong guesses must be slowed down.
 MAX_FAILED_ATTEMPTS = 5
@@ -55,9 +56,23 @@ async def enter(payload: EnterInput, db: AsyncSession = Depends(get_db)) -> Ente
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Nickname was just taken; try again")
     forget_tokens(player.nickname)  # the previous device's token stops working right away
-    return EnterView(nickname=player.nickname, token=token, created=created)
+    return EnterView(nickname=player.nickname, icon=player.icon, token=token, created=created)
 
 
 @router.get("/me", response_model=MeView)
-async def me(user_id: str = Depends(current_user_id)) -> MeView:
-    return MeView(nickname=user_id)
+async def me(user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)) -> MeView:
+    player = await db.get(Player, user_id)  # None for a debug id
+    return MeView(nickname=user_id, icon=player.icon if player else None)
+
+
+@profile_router.put("/profile/me", response_model=MeView)
+async def update_profile(
+    payload: ProfileInput, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)
+) -> MeView:
+    """Change my profile picture (shown on my name tag, in friend lists and in attack records)."""
+    player = await db.get(Player, user_id)
+    if player is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Player not found")
+    player.icon = payload.icon
+    await db.commit()
+    return MeView(nickname=user_id, icon=player.icon)

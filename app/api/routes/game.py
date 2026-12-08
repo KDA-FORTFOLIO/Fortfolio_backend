@@ -12,8 +12,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import current_user_id
 from app.db.models import (
-    Attack, AttackCardResult, AttackHoldingSnapshot, BrokenBuilding, CardHand, Order, Portfolio, PortfolioHolding,
-    PushSubscription, Stock,
+    Attack, AttackCardResult, AttackHoldingSnapshot, BrokenBuilding, CardHand, Order, Player, Portfolio,
+    PortfolioHolding, PushSubscription, Stock,
 )
 from app.integrations.kiwoom.client import KST
 from app.db.session import get_db
@@ -517,10 +517,14 @@ async def received_attacks(user_id: str = Depends(current_user_id), db: AsyncSes
         .order_by(Attack.attacked_at.desc())
         .limit(50)
     )
+    attacks = list(attacks)
+    attackers = {attack.attacker_id for attack in attacks}
+    icons = dict((await db.execute(select(Player.nickname, Player.icon).where(Player.nickname.in_(attackers)))).all())
     return [
         AttackSummaryView(
             id=attack.id,
             attacker_id=attack.attacker_id,
+            attacker_icon=icons.get(attack.attacker_id),
             defender_id=attack.defender_id,
             attacked_at=attack.attacked_at,
             card_codes=[result.card_code for result in attack.card_results],

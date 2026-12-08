@@ -18,7 +18,7 @@ async def test_nickname_and_pin_sign_in_works_in_production(client, monkeypatch)
     token = again.json()["token"]
 
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
-    assert me.json() == {"nickname": "개미왕"}
+    assert me.json() == {"nickname": "개미왕", "icon": None}
     # The newer sign-in replaced the first token.
     old = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {first.json()['token']}"})
     assert old.status_code == 401

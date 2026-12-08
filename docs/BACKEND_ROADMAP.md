@@ -52,6 +52,10 @@
      - [ ] Render 대시보드에 `VAPID_PRIVATE_KEY` 넣기(사람이 해요). `python -m app.services.push`로 만들어요. 없으면 알림을 보내지 않아요. 키를 바꾸면 모든 기기가 다시 구독해야 해요.
      - [ ] 프론트: `Fortfolio_frontend`의 `feat/push-notifications` 브랜치에 만들었어요(서비스 워커, 홈 메뉴 "공격 알림 켜기", 로그아웃 때 구독 해제). 아직 PR 전이고, 실제 폰에서 받는 것은 확인하지 못했어요.
      - [ ] 만료된 구독(푸시 서비스가 404/410을 주는 것)은 로그만 남기고 지우지 않아요.
+   - [x] **프로필 아이콘·친구(2026-12-08, 마이그레이션 0010):** `PUT /profile/me`(`players.icon`), `GET/POST /friends`, `POST /friends/{n}/accept`, `DELETE /friends/{n}`(`?pending=true`). 프론트 `src/api.ts`가 정한 모양 그대로예요. 친구는 `friendships`에 한 쌍당 한 줄(이름 순)이고, 바로가기일 뿐 공개 범위를 바꾸지 않아요. 받은 공격에 `attacker_icon`을 넣었어요.
+     - 같은 마이그레이션에서 `card_hands`·`push_subscriptions`·`broken_buildings`에 빠져 있던 RLS를 켰어요(0005·0006·0008이 빠뜨렸어요). 새 테이블을 만들면 RLS를 꼭 켜요.
+     - [ ] 아이콘 키는 서버가 목록을 모르고 형식만 확인해요. 마을 이름은 앱에만 있어요.
+     - [ ] 프론트가 `GET /tier/me`의 `ladder`(티어 구간 목록)를 기대하지만 아직 없어요(앱에 대체값이 있어요).
 8. [x] **티어:** `GET /tier/me`. 총자산 = 현금 + 마을 가치(2026-12-05 결정: 현금 포함). 브론즈·실버·골드·플래티넘·다이아·마스터 6단계예요.
    - [ ] 구간은 임시예요(실버 200만, 골드 500만, 플래티넘 1,000만, 다이아 3,000만, 마스터 1억). `app/api/routes/game.py`의 `TIERS`를 고쳐요.
 9. [x] **ETF:** 기획서상 게임에서 국내 개별주와 ETF를 다뤄요(시연 범위).

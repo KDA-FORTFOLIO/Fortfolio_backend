@@ -17,6 +17,8 @@ class Player(Base):
     # sha256 of the current session token. shortcut: one session per player, so entering
     # on a second device signs the first out; add a sessions table if that bothers players.
     token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
+    # Profile picture key chosen in the app (a badge or a 키우마 pose); null shows the default.
+    icon: Mapped[str | None] = mapped_column(String(32), nullable=True)
     failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
@@ -35,3 +37,18 @@ class PushSubscription(Base):
     endpoint: Mapped[str] = mapped_column(Text)
     p256dh: Mapped[str] = mapped_column(String(128))
     auth: Mapped[str] = mapped_column(String(64))
+
+
+class Friendship(Base):
+    """One row per pair of players, names in sorted order so a pair can never have two rows.
+
+    Pending until the other player accepts (accepted_at set); deleting the row unfriends both.
+    """
+
+    __tablename__ = "friendships"
+
+    player_a: Mapped[str] = mapped_column(String(16), primary_key=True)
+    player_b: Mapped[str] = mapped_column(String(16), primary_key=True, index=True)
+    requester_id: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

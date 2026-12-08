@@ -10,7 +10,7 @@ from app.db.models.game import (
     PortfolioHolding,
 )
 from app.db.models.economy import CashEntry, Order, QuestProgress
-from app.db.models.player import Player, PushSubscription
+from app.db.models.player import Friendship, Player, PushSubscription
 from app.db.models.stock import KricsSector, Stock
 
 __all__ = [
@@ -20,6 +20,7 @@ __all__ = [
     "BrokenBuilding",
     "CardHand",
     "CashEntry",
+    "Friendship",
     "KricsSector",
     "Order",
     "Portfolio",

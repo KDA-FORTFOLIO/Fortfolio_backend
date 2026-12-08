@@ -180,6 +180,8 @@ class AttackView(BaseModel):
 class AttackSummaryView(BaseModel):
     id: UUID
     attacker_id: str
+    # The attacker's profile picture; null if they have not picked one.
+    attacker_icon: str | None = None
     defender_id: str
     attacked_at: datetime
     card_codes: list[str]
