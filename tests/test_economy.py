@@ -309,6 +309,38 @@ async def test_tier_counts_cash_and_village(client, monkeypatch):
     assert (body["tier"], body["next_tier"], body["next_tier_at"]) == ("diamond", "master", None)  # not a player, never ranked
 
 
+async def test_tier_avatar_needs_a_recorded_achievement_and_stays_unlocked(client):
+    from tests.test_friends import add_players
+
+    await add_players("collector", *(f"rival{i}" for i in range(10)))
+    headers = {"X-Debug-User-ID": "collector"}
+    for i in range(10):
+        await give_cash(f"rival{i}", 20_000_000)
+
+    profile = "/api/v1/profile/me"
+    tier = "/api/v1/tier/me"
+    before = (await client.get(tier, headers=headers)).json()
+    assert before["best_tier"] == "bronze"
+    assert (await client.put(profile, headers=headers, json={"icon": "tier_silver"})).status_code == 403
+    assert (await client.put(profile, headers=headers, json={"icon": "tier_invalid"})).status_code == 422
+
+    await give_cash("collector", 5_000_000)
+    after = (await client.get(tier, headers=headers)).json()
+    assert (after["tier"], after["best_tier"]) == ("gold", "gold")
+    for icon in ("tier_silver", "tier_gold"):
+        assert (await client.put(profile, headers=headers, json={"icon": icon})).json()["icon"] == icon
+    assert (await client.put(profile, headers=headers, json={"icon": "tier_platinum"})).status_code == 403
+
+    await give_cash("collector", 20_000_000)
+    promoted = (await client.get(tier, headers=headers)).json()
+    assert (promoted["tier"], promoted["best_tier"]) == ("master", "master")
+    await give_cash("collector", -24_000_000)
+    demoted = (await client.get(tier, headers=headers)).json()
+    assert (demoted["tier"], demoted["best_tier"]) == ("bronze", "master")
+    assert (await client.put(profile, headers=headers, json={"icon": "tier_master"})).json()["icon"] == "tier_master"
+    assert (await client.get("/api/v1/auth/me", headers=headers)).json()["icon"] == "tier_master"
+
+
 async def test_top_10_players_are_heroes(client):
     from tests.test_friends import add_players
 

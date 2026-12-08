@@ -12,6 +12,7 @@ from app.db.models import Player, PushSubscription
 from app.db.models.game import utc_now
 from app.db.session import get_db
 from app.schemas.auth import EnterInput, EnterView, MeView, ProfileInput
+from app.schemas.game import TIER_ORDER
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 profile_router = APIRouter(tags=["profile"])
@@ -73,6 +74,12 @@ async def update_profile(
     player = await db.get(Player, user_id)
     if player is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Player not found")
+    if payload.icon.startswith("tier_"):
+        tier = payload.icon.removeprefix("tier_")
+        if tier not in TIER_ORDER:
+            raise HTTPException(status_code=422, detail="Unknown tier icon")
+        if TIER_ORDER.index(tier) > player.best_tier_rank:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Tier icon is locked")
     player.icon = payload.icon
     await db.commit()
     return MeView(nickname=user_id, icon=player.icon)

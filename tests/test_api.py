@@ -1,8 +1,10 @@
 import math
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
+from app.api.routes import game
 from app.core.config import settings
 from app.db.models import CardHand, Portfolio, PortfolioHolding
 from app.db.session import get_db
@@ -208,3 +210,108 @@ async def test_stress_test_scores_any_holdings_without_saving(client):
     assert (await client.post("/api/v1/stress-test", json={**body, "card_code": "nope"}, headers=ATTACKER)).status_code == 404
     assert (await client.post("/api/v1/stress-test", json={**body, "holdings": []}, headers=ATTACKER)).status_code == 422
     assert (await client.post("/api/v1/stress-test", json=body)).status_code == 401
+
+async def test_raid_reservation_hides_target_and_blocks_other_attackers(client):
+    await seed_village("defender")
+    await give_hand("attacker", *THREE)
+    await give_hand("challenger", *THREE)
+    challenger = {"X-Debug-User-ID": "challenger"}
+    target = "/api/v1/villages/defender/raid-reservation"
+
+    reserved = await client.post(target, headers=ATTACKER)
+    assert reserved.status_code == 201, reserved.text
+    token = reserved.json()["reservation_id"]
+    assert not (await client.get("/api/v1/villages", headers=challenger)).json()
+    assert (await client.post(target, headers=challenger)).status_code == 409
+    assert (await client.post("/api/v1/attacks", json=attack_body(), headers=challenger)).status_code == 409
+    assert (await client.delete(f"{target}/{token}", headers=challenger)).status_code == 204
+    assert (await client.post(target, headers=challenger)).status_code == 409
+    assert (await client.delete(f"{target}/{token}", headers=ATTACKER)).status_code == 204
+    assert (await client.get("/api/v1/villages", headers=challenger)).json()[0]["owner_id"] == "defender"
+
+    next_token = (await client.post(target, headers=ATTACKER)).json()["reservation_id"]
+    stale = await client.post("/api/v1/attacks", json={**attack_body(), "reservation_id": token}, headers=ATTACKER)
+    assert stale.status_code == 409
+    attack = await client.post("/api/v1/attacks", json={**attack_body(), "reservation_id": next_token}, headers=ATTACKER)
+    assert attack.status_code == 201, attack.text
+    assert (await client.get("/api/v1/villages", headers=challenger)).json()[0]["owner_id"] == "defender"
+
+
+async def test_raid_reservation_expires_and_rotates(client, monkeypatch):
+    await seed_village("defender")
+    await seed_village("other")
+    await give_hand("attacker", *THREE)
+    await give_hand("challenger", *THREE)
+    challenger = {"X-Debug-User-ID": "challenger"}
+    target = "/api/v1/villages/defender/raid-reservation"
+
+    async def listed(headers, q=None):
+        response = await client.get("/api/v1/villages", params={"q": q} if q else None, headers=headers)
+        return {row["owner_id"] for row in response.json()}
+
+    async def attack(headers, token=None):
+        body = attack_body() if token is None else {**attack_body(), "reservation_id": token}
+        return await client.post("/api/v1/attacks", json=body, headers=headers)
+
+    assert (await client.post(target)).status_code == 401
+    assert (await client.post("/api/v1/villages/attacker/raid-reservation", headers=ATTACKER)).status_code == 422
+    assert (await client.post("/api/v1/villages/nobody/raid-reservation", headers=ATTACKER)).status_code == 404
+
+    first = (await client.post(target, headers=ATTACKER)).json()["reservation_id"]
+    assert "defender" not in await listed(challenger, q="def")
+    assert "defender" in await listed(ATTACKER, q="def")  # not busy to the one holding it
+    assert (await attack(challenger)).json()["detail"] == "Target village is busy"
+    # Reserving again replaces the token, so a late release of the old one changes nothing.
+    second = (await client.post(target, headers=ATTACKER)).json()["reservation_id"]
+    assert (await client.delete(f"{target}/{first}", headers=ATTACKER)).status_code == 204
+    assert (await attack(ATTACKER, first)).json()["detail"] == "Raid reservation expired"
+    assert (await client.post(target, headers=challenger)).status_code == 409
+
+    # One reservation per attacker: moving to another village frees the first.
+    await client.post("/api/v1/villages/other/raid-reservation", headers=ATTACKER)
+    assert await listed(challenger) == {"defender"}  # "other" is held now
+    assert (await attack(ATTACKER, second)).json()["detail"] == "Raid reservation expired"
+
+    # An expired lease blocks nobody; its owner is told so when they send the token.
+    monkeypatch.setattr(game, "RAID_RESERVATION_TTL", timedelta(seconds=-1))
+    expired = (await client.post(target, headers=ATTACKER)).json()["reservation_id"]
+    assert "defender" in await listed(challenger)
+    assert (await attack(ATTACKER, expired)).json()["detail"] == "Raid reservation expired"
+    monkeypatch.setattr(game, "RAID_RESERVATION_TTL", timedelta(minutes=5))
+    taken = await client.post(target, headers=challenger)
+    assert taken.status_code == 201, taken.text
+    assert (await attack(ATTACKER, expired)).json()["detail"] == "Target village is busy"
+    done = await attack(challenger, taken.json()["reservation_id"])
+    assert done.status_code == 201, done.text
+    assert (await client.post(target, headers=ATTACKER)).status_code == 201
+
+
+async def test_failed_attack_keeps_the_raid_reservation(client):
+    await seed_village("defender")
+    await give_hand("attacker", *THREE)
+    await seed_village("attacker")  # assets but no cash, so the attack fee cannot be paid
+    target = "/api/v1/villages/defender/raid-reservation"
+    token = (await client.post(target, headers=ATTACKER)).json()["reservation_id"]
+
+    body = {**attack_body(), "reservation_id": token}
+    failed = await client.post("/api/v1/attacks", json=body, headers=ATTACKER)
+    assert (failed.status_code, failed.json()["detail"]) == (409, "Not enough game cash")
+    assert (await client.post(target, headers={"X-Debug-User-ID": "challenger"})).status_code == 409
+
+
+async def test_a_live_raid_reservation_needs_its_token_even_from_its_owner(client, monkeypatch):
+    await seed_village("defender")
+    await give_hand("attacker", *THREE)
+    target = "/api/v1/villages/defender/raid-reservation"
+    assert (await client.post(target, headers=ATTACKER)).status_code == 201
+
+    # Another tab or an old app of the same player must not spend the lease without its token.
+    refused = await client.post("/api/v1/attacks", json=attack_body(), headers=ATTACKER)
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Target village is busy")
+    assert (await client.post(target, headers={"X-Debug-User-ID": "challenger"})).status_code == 409
+
+    # Once it has expired the village is free again, so a tokenless attack goes through (hand untouched above).
+    monkeypatch.setattr(game, "RAID_RESERVATION_TTL", timedelta(seconds=-1))
+    assert (await client.post(target, headers=ATTACKER)).status_code == 201
+    done = await client.post("/api/v1/attacks", json=attack_body(), headers=ATTACKER)
+    assert done.status_code == 201, done.text

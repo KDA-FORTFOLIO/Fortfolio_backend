@@ -8,6 +8,7 @@ from app.db.models.game import (
     CardHand,
     Portfolio,
     PortfolioHolding,
+    RaidReservation,
 )
 from app.db.models.economy import CashEntry, Order, QuestProgress
 from app.db.models.player import Friendship, Player, PushSubscription
@@ -28,5 +29,6 @@ __all__ = [
     "PortfolioHolding",
     "PushSubscription",
     "QuestProgress",
+    "RaidReservation",
     "Stock",
 ]

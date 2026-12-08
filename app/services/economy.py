@@ -12,6 +12,8 @@ from decimal import ROUND_DOWN, Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -34,18 +36,19 @@ def trade_costs(side: str, amount: Decimal) -> tuple[Decimal, Decimal]:
 
 async def lock_village(db: AsyncSession, owner_id: str) -> Portfolio:
     """The player's portfolio row, locked for this transaction (created empty if missing)."""
-    portfolio = await db.scalar(
+    query = (
         select(Portfolio)
         .where(Portfolio.owner_id == owner_id)
         .options(selectinload(Portfolio.holdings))
         .with_for_update()
     )
-    if portfolio is None:
-        # shortcut: two first-ever requests at once can collide on the unique owner_id; the loser gets a 500 and retries.
-        portfolio = Portfolio(owner_id=owner_id, holdings=[])
-        db.add(portfolio)
-        await db.flush()
-    return portfolio
+    portfolio = await db.scalar(query)
+    if portfolio is not None:
+        return portfolio
+    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    statement = insert(Portfolio).values(owner_id=owner_id)
+    await db.execute(statement.on_conflict_do_nothing(index_elements=[Portfolio.owner_id]))
+    return (await db.scalars(query)).one()
 
 
 async def cash_balance(db: AsyncSession, owner_id: str) -> Decimal:

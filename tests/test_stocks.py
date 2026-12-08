@@ -10,6 +10,7 @@ from app.integrations.kiwoom.client import KiwoomClient
 from app.main import app
 from app.prices import PriceService
 from app.services import market_cap
+from tests.test_api import seed_village
 
 pytestmark = pytest.mark.anyio
 
@@ -84,6 +85,24 @@ async def test_market_cap_refresh_and_search(client):
     assert pages == every
     group = (await client.get("/api/v1/stocks?group_code=5030&limit=100", headers=ME)).json()
     assert group and {s["group_code"] for s in group} == {"5030"}
+
+
+async def test_popular_stock_sort_counts_villages_before_pagination(client):
+    db, sessions = await seed_stocks()
+    samsung = await db.get(Stock, "005930")
+    samsung.market_cap = 10_000_000
+    await db.commit()
+    await sessions.aclose()
+    await seed_village("first", [("000660", "SK하이닉스", 1, 70000)])
+    await seed_village("second", [("000660", "SK하이닉스", 2, 70000), ("005930", "삼성전자", 20, 70000)])
+
+    path = "/api/v1/stocks?sector_code=50&limit=1"
+    by_cap = (await client.get(path, headers=ME)).json()
+    popular = (await client.get(path + "&sort=popular", headers=ME)).json()
+    next_popular = (await client.get(path + "&sort=popular&offset=1", headers=ME)).json()
+    assert [(row["symbol"], row["holders"]) for row in by_cap] == [("005930", 1)]
+    assert [(row["symbol"], row["holders"]) for row in popular] == [("000660", 2)]
+    assert [row["symbol"] for row in next_popular] == ["005930"]
 
 
 async def test_chart_oldest_first_and_cached(client):

@@ -180,6 +180,7 @@ export async function enter(nickname, pin) {
 
 요청: `{"defender_id": "상대 사용자 ID", "card_codes": ["pandemic", "trade_war", "memory_winter"]}`
 
+- 마을을 예약했으면(10-1) 요청에 `"reservation_id": "…"`를 꼭 같이 보내요. `reservation_id` 없이 보내는 공격은 아무도 예약하지 않은 마을에만 돼요. 예약 중이면 내 예약이어도 `409`예요.
 - 내 패(`GET /api/v1/hand/me`, 8장)에서 **서로 다른 3장**을 골라요. 보낸 순서대로 1·2·3번 카드예요. 3장이 아니거나 같은 카드가 있으면 `422`, 패에 없는 카드면 `409`예요.
 - 공격하면 패를 다 써요. 다음 공격 전에 `GET /api/v1/hand/me`를 다시 부르면 새 8장을 줘요.
 
@@ -272,6 +273,7 @@ export async function enter(nickname, pin) {
 ### 5-2. 종목 검색·섹터별 목록: `GET /api/v1/stocks`
 
 시가총액이 큰 순서로 와요. 조건은 함께 써도 돼요.
+- 인기순: `GET /api/v1/stocks?sector_code=50&sort=popular`. 보유 수량에 관계없이 종목을 보유한 마을 수(`holders`)가 큰 순서예요. 동률이면 시가총액순이에요.
 - 검색: `GET /api/v1/stocks?q=현대` (이름 일부, 또는 코드 앞자리 `q=0059`)
 - 섹터별 상위 10개: `GET /api/v1/stocks?sector_code=50&limit=10`
 - 2단계 업종별: `GET /api/v1/stocks?group_code=5030&limit=10` (반도체 및 디스플레이)
@@ -393,6 +395,22 @@ export async function enter(nickname, pin) {
 - 공격받으면 별만큼 현금을 잃고, 현금이 모자라면 종목이 팔려 부서진 건물이 생겨요(4-1).
 - 같은 상대를 횟수 제한 없이 계속 공격할 수 있어요. 출정비와 하루 한도만 있어요.
 
+### 10-1. 공격 중 마을 예약
+
+한 마을을 두 사람이 동시에 공격하지 않게, 카드를 고르는 동안 마을을 잡아 둬요.
+
+| 요청 | 응답 |
+|---|---|
+| `POST /api/v1/villages/{owner_id}/raid-reservation` | `201` `{ "reservation_id": "…" }`. 다른 사람이 잡고 있으면 `409`, 내 마을이면 `422`, 건물이 없으면 `404` |
+| `DELETE /api/v1/villages/{owner_id}/raid-reservation/{reservation_id}` | 항상 `204`. 내 것이고 토큰이 같을 때만 풀려요(여러 번 불러도 돼요) |
+
+- 예약은 **5분** 뒤 저절로 풀려요. 연장 API는 없어요.
+- 한 사람은 한 곳만 잡아요. 다시 예약하면(같은 마을도) 새 토큰이 나오고 이전 토큰은 못 써요. 5분도 새로 시작해요.
+- 남이 예약한 마을은 `GET /villages`(검색 포함)에 나오지 않아요. 공격이나 거래가 마을 데이터를 갱신하는 동안에도 목록에서 빠져요. 마을 보기(`GET /villages/{owner_id}`)는 그대로 돼요.
+- 공격이 성공하면 예약이 풀려요. 실패하면(출정비 부족 등) 남아 있어요.
+- 예약하고 보낸 공격이 처리되는 동안 해제(`DELETE`)나 다른 마을 예약(`POST`)을 보내면 공격이 끝난 뒤에 처리돼요(응답이 그만큼 늦어요). 그래서 해제나 이동 때문에 처리 중인 마을이 목록에 다시 나오지는 않아요.
+- 예약 관련 `409`의 `detail`은 두 가지예요: `Target village is busy`(다른 사람이 잡고 있거나, 내 예약이 있는데 `reservation_id` 없이 공격했어요), `Raid reservation expired`(보낸 토큰이 만료·해제·교체됐어요).
+
 ## 11. 티어: `GET /api/v1/tier/me`
 
 ```json
@@ -470,6 +488,8 @@ localStorage.removeItem("token");
 
 **프로필 아이콘**
 - `PUT /api/v1/profile/me` `{"icon": "battle"}` → `{ "nickname": "개미왕", "icon": "battle" }`. 서버에 저장돼서 다른 기기에서도 같아요.
+- `GET /api/v1/tier/me`의 `best_tier`는 서버가 확인한 최고 티어예요. 현재 티어가 내려가도 최고 기록은 유지돼요. 서버는 현재 티어를 조회할 때 기록을 갱신해요.
+- 프로필에서 `tier_bronze`, `tier_silver`, `tier_gold`, `tier_platinum`, `tier_diamond`, `tier_master` 문장을 선택할 수 있어요. 최고 기록보다 높은 문장을 저장하면 `403`이 와요.
 - `icon`은 앱의 아이콘 키(`BADGES` 키, 키우마 자세 `hello`·`point`…)예요. 서버는 목록을 모르고 영문 소문자·숫자·`_`·`-` 1~32자만 확인해요(아니면 `422`). 모르는 키가 오면 앱이 기본 그림으로 보여 주세요.
 - 고르기 전에는 `null`이에요. `GET /auth/me`, `POST /auth/enter`, 친구 목록, 받은 공격(`attacker_icon`)에 같이 와요.
 - 마을 이름은 지금처럼 앱(`localStorage`)에만 있어요. 서버에 저장하지 않아요.
