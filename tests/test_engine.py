@@ -26,7 +26,7 @@ def test_published_bundle_cards(bundle):
     assert codes[:4] == ["tightening_shock", "financial_crisis", "pandemic", "war_outbreak"]
     kinds = [card.kind for card in bundle.cards]
     # low-confidence cards (all factor cards among them) are not published
-    assert (kinds.count("event"), kinds.count("sector"), kinds.count("factor")) == (46, 1, 0)
+    assert (kinds.count("event"), kinds.count("sector"), kinds.count("factor")) == (45, 1, 0)
     for card in bundle.cards:
         assert card.confidence in {"high", "medium"} and card.confidence_note
 

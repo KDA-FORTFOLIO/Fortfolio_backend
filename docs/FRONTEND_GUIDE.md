@@ -143,11 +143,11 @@ export async function enter(nickname, pin) {
 - 요인 카드: 요인 → 코스피·코스닥 → 업종으로 베타를 이어 곱해요.
 - 업종 베타는 최근 3년 일간 수익률로 잰, 업종이 1% 움직일 때 그 종목이 움직이는 비율이에요.
 
-카드 목록은 `GET /api/v1/cards`예요. 지금 47장이고, `kind`로 나눠요. **신뢰도가 낮은 카드는 내보내지 않아요**(2026-12-07). 그래서 요인 카드(`factor`)는 지금 없어요.
+카드 목록은 `GET /api/v1/cards`예요. 지금 46장이고, `kind`로 나눠요. **신뢰도가 낮은 카드는 내보내지 않아요**(2026-12-07). 그래서 요인 카드(`factor`)는 지금 없어요.
 
 | kind | 장수 | 뜻 | 카드 코드 |
 |---|---|---|---|
-| `event` | 46 | 실제 있었던 기간을 그대로 재생 | `tightening_shock`, `financial_crisis`, `pandemic`, `war_outbreak`, `us_downgrade`, `taper_tantrum`, `yuan_devaluation`, `brexit_vote`, `trade_war`, `svb_collapse`, `yen_carry_unwind`, `memory_winter`, `dotcom_crash`, `sept11`, `card_crisis`, `china_shock_2004`, `emerging_selloff_2006`, `shanghai_crash_2007`, `euro_debt_2010`, `tohoku_quake`, `china_crash_2016`, `volatility_shock_2018`, `tariff_shock_2025`, `subprime_2007`, `euro_debt_2011`, `euro_debt_2012`, `trade_talks_2019`, `higher_for_longer_2023`, `japan_export_curbs`, `china_tightening_2010`, `kim_jongil_death_2011`, `note7_turmoil_2016`, `fed_tightening_2018`, `covid_second_wave_2020`, `retail_frenzy_2021`, `ai_bubble_fear_2025`, `mideast_missile_2006`, `bear_stearns_funds_2007`, `swine_flu_2009`, `fire_and_fury_2017`, `msci_outflow_2019`, `covid_korea_2020`, `us_election_2020`, `iran_israel_2024`, `tax_reform_2025`, `midterm_ai_rout_2026` |
+| `event` | 45 | 실제 있었던 기간을 그대로 재생 | `tightening_shock`, `financial_crisis`, `pandemic`, `war_outbreak`, `us_downgrade`, `taper_tantrum`, `yuan_devaluation`, `brexit_vote`, `trade_war`, `svb_collapse`, `yen_carry_unwind`, `memory_winter`, `dotcom_crash`, `sept11`, `card_crisis`, `china_shock_2004`, `emerging_selloff_2006`, `shanghai_crash_2007`, `euro_debt_2010`, `tohoku_quake`, `china_crash_2016`, `volatility_shock_2018`, `tariff_shock_2025`, `subprime_2007`, `euro_debt_2011`, `euro_debt_2012`, `trade_talks_2019`, `higher_for_longer_2023`, `japan_export_curbs`, `china_tightening_2010`, `note7_turmoil_2016`, `fed_tightening_2018`, `covid_second_wave_2020`, `retail_frenzy_2021`, `ai_bubble_fear_2025`, `mideast_missile_2006`, `bear_stearns_funds_2007`, `swine_flu_2009`, `fire_and_fury_2017`, `msci_outflow_2019`, `covid_korea_2020`, `us_election_2020`, `iran_israel_2024`, `tax_reform_2025`, `midterm_ai_rout_2026` |
 | `sector` | 1 | 한 업종만 시장보다 따로 크게 움직인 사건. 그 몫은 `sector_effects`에 설명으로 와요(피해 계산에는 이미 들어 있어요) | `pf_credit_crunch` |
 | `factor` | 0 | 한 변수가 석 달 동안 크게 움직이는 가상 상황, 강도 4단계. 신뢰도가 낮아 지금은 내보내지 않아요 | |
 

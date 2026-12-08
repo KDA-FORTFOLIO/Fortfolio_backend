@@ -455,7 +455,7 @@ def etf_models(prices_path: Path, ret: pd.DataFrame, stock_m: pd.DataFrame, cell
     cell_of, so they never move a cell average or a card.
 
     Beta is 1.0, not the daily beta the stocks get: a large-cap basket's daily beta to an equal-weight
-    index runs 1.1 to 1.45, and over the 47 card windows that missed the real ETF moves by 5.0 log
+    index runs 1.1 to 1.45, and over the 46 card windows that missed the real ETF moves by 5.0 log
     points on average against 4.3 for 1.0 (2026-12-08, 15 ETFs).
     """
     etfs = pd.read_csv(OVERRIDES_PATH, dtype=str)

@@ -67,7 +67,7 @@ analysis/.venv/bin/python analysis/scripts/build_stress_bundle.py \
 analysis/.venv/bin/python analysis/scripts/build_stress_bundle.py ... --backtest   # 옛 5요인 모델의 이벤트 이전 15년 검증 (비교 기준)
 ```
 
-섹터 ETF(`stock_sector_overrides.csv`에서 `market`이 `ETF`인 줄)는 번들 `stocks`에 `etf: true`로 들어갑니다. 업종 칸은 그 중분류의 코스피·코스닥·전체 지수 중 최근 3년 일간 수익률 상관이 가장 높은 것이고, 베타는 1.0, 흔들림은 그 지수 대비 월간 잔차입니다. 개별주처럼 일간 베타를 쓰면 대형주 묶음이라 1.1~1.45가 나오는데, 카드 47장 기간의 실제 ETF 움직임과는 1.0이 더 잘 맞았습니다(평균 오차 4.3%p 대 5.0%p, 2026-12-08). ETF는 업종 평균과 카드 숫자에는 들어가지 않습니다.
+섹터 ETF(`stock_sector_overrides.csv`에서 `market`이 `ETF`인 줄)는 번들 `stocks`에 `etf: true`로 들어갑니다. 업종 칸은 그 중분류의 코스피·코스닥·전체 지수 중 최근 3년 일간 수익률 상관이 가장 높은 것이고, 베타는 1.0, 흔들림은 그 지수 대비 월간 잔차입니다. 개별주처럼 일간 베타를 쓰면 대형주 묶음이라 1.1~1.45가 나오는데, 카드 46장 기간의 실제 ETF 움직임과는 1.0이 더 잘 맞았습니다(평균 오차 4.3%p 대 5.0%p, 2026-12-08). ETF는 업종 평균과 카드 숫자에는 들어가지 않습니다.
 
 빌드는 사건·업종 카드를 그 사건에 다시 돌려 본 결과(종목 자기 움직임 제외, 사건 전 3년 베타)를 `outputs/replay_check.csv`에 남기고 신뢰도로 씁니다. 요인 카드 3단 베타 검증은 `scripts/check_beta_chain.py`가 합니다. 옛 5요인 모델 진단은 `scripts/check_card_evidence.py`입니다. 업종 지수 재생 방식과 요인 모델 비교, VaR·ES·포트 베타 검증은 `scripts/compare_sector_replay.py`가 합니다(`--backtest` 다음에 실행). 요인 카드 후보 선별은 `scripts/screen_factors.py`가 합니다(요인 카드의 `driver`인 `SHANGHAI.csv`는 빌드에도 필요)(추가 요인 파일: FRED `DGS2`·`IRLTLT01KRM156N`·`BAA10Y`·`DEXCHUS`·`DEXJPUS`·`DTWEXBGS`·`PCOPPUSDM`, 야후 `SP500.csv`·`SOX.csv`·`SHANGHAI.csv`).
 
