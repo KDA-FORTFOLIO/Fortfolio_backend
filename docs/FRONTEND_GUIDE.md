@@ -133,7 +133,7 @@ export async function enter(nickname, pin) {
 | 90 | media_content | 미디어·콘텐츠 | 통신 서비스, 미디어, 콘텐츠 |
 | 00 | market | 시장 | 시장 지수 |
 
-`00 시장`은 KRICS가 아니에요(2026-12-08). KODEX 200처럼 시장 전체를 담은 ETF 5개만 여기에 있어요. 이 코드에 맞는 건물과 상점 탭이 필요해요. 카드의 `sector_impacts`에는 나오지 않아요(여전히 9개).
+`00 시장`은 KRICS가 아니에요. 시장 ETF용으로 만들었는데 **ETF를 뺐어요(2026-12-09)**. 지금은 이 섹터에 종목이 없어서 건물과 상점 탭을 만들 필요가 없어요.
 
 건물 파일 이름을 slug와 맞추면 편해요(예: `information_technology_large.glb`).
 
@@ -251,7 +251,7 @@ export async function enter(nickname, pin) {
   - `stock`: 종목 베타가 1이 아니라서 생긴 몫
   - `top_factor`: 셋 중 가장 큰 것
   - 흔들림이 꺼져 있어서 `impact_pct`와 같아요(로그를 %로 바꾼 차이만 있어요).
-- **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목과 ETF 20개). ETF는 `reason`이 "이 업종을 묶은 ETF라 그대로 따라가"(시장 ETF는 "시장 전체를 묶은 ETF라")로 나와요. `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
+- **`model_source`:** `"symbol"`은 그 종목의 과거 주가로 추정한 값이에요(코스피·코스닥 약 2,570종목). `"market"`은 이력이 없는 종목(신규 상장 등)이라 시장 평균 움직임을 쓴 값이에요. 해설에 "시장 평균으로 계산"처럼 구분해 주세요. `"unmodeled"`(피해 0)는 지금 번들에서는 나오지 않아요.
 `impact_details[].sector`("반도체 및 디스플레이")는 모델 B가 쓰는 KRICS 중분류 이름이라, KRICS `sector_name`과 달라요. 건물 종류는 포트폴리오 응답의 `sector_code`로 정해요.
 
 ## 5. 시세, 종목, 차트
@@ -285,7 +285,7 @@ export async function enter(nickname, pin) {
 ```
 
 - `market_cap`은 원 단위 정수예요. 계산식은 상장주식수 × **전일 종가**예요. 서버가 하루 한 번 키움에서 받아 와요. 첫 갱신 전에는 `null`이고, 목록 맨 뒤에 와요.
-- 국내 ETF 20개가 같은 목록에 있어요. `market`이 `"ETF"`예요. 섹터 ETF 15개(KODEX 반도체, KODEX 은행, KODEX 2차전지산업 등)는 그 ETF가 담은 업종에 있고, 시장 ETF 5개(KODEX 200, TIGER 200, KODEX 코스피, KODEX 코스닥150, TIGER 코스닥150)는 `sector_code=00`에 있어요. 매수·매도·시세·차트·공격이 개별주와 똑같이 돼요. 인버스·레버리지·채권·원자재·해외 ETF는 없어요.
+- **ETF는 없어요(2026-12-09).** 목록·검색·매수 모두 코스피·코스닥 개별주만 나와요. 그전에 산 ETF는 매입 금액만큼 현금으로 돌려줬어요(`cash_ledger` 사유 `etf_refund`).
 
 ### 5-3. 차트: `GET /api/v1/charts/{symbol}?interval=minute|day`
 
@@ -325,7 +325,7 @@ export async function enter(nickname, pin) {
 
 - **`financials`**: DART 사업보고서(연간) 주요 계정이에요. 오래된 해부터 와요(2014년부터). 새 사업보고서가 나오면(보통 3월) 서버가 DART에서 받아 와서 해가 늘어나요. 그래서 처음 여는 사람은 1~2초 더 기다릴 수 있어요. 금액 단위는 **백만원**이에요(억원은 ÷100). 연결 재무제표가 있으면 연결, 없으면 별도예요(`statement`).
   - 비율은 %예요. `debt_ratio`(부채 ÷ 자본)는 자본이 0 이하면 `null`, `operating_margin`·`net_margin`은 매출이 없으면 `null`이에요.
-  - ETF와 DART에 사업보고서가 없는 종목은 빈 목록이에요. 분기 실적, 매출원가·판관비, 현금흐름은 아직 없어요.
+  - DART에 사업보고서가 없는 종목은 빈 목록이에요. 분기 실적, 매출원가·판관비, 현금흐름은 아직 없어요.
 - **`indicators`**: 키움 주식기본정보(ka10001) 값이에요. 서버가 종목마다 10분 동안 기억해요. 적자면 `per`가 `null`이에요. 키움이 응답하지 않거나 서버에 키가 없으면 `indicators` 전체가 `null`이고, 나머지는 그대로 와요.
 - **`peers`**: 같은 KRICS 중분류에서 시가총액이 큰 5종목(자기 자신 빼고)과 각자의 최근 연도 재무예요.
 - 없는 종목은 `404`예요.
@@ -385,13 +385,15 @@ export async function enter(nickname, pin) {
 - `quantity`는 1 이상의 정수예요.
 - 매도하면 `realized_pnl`이 와요. 실현 손익 = (판 가격 − 평균 매입가) × 수량 − 매도 수수료 − 세금. 매수 수수료는 평균 매입가에 넣지 않아요.
 - 체결되면 `GET /portfolio/me`의 건물이 바뀌어요. 여기서 `price`는 **평균 매입가**, `market_value`는 매입 금액이에요.
-- 409: 현금이나 보유 수량이 모자라요. 404: 종목 마스터에 없는 종목(위 ETF 20개 말고 다른 ETF 포함). 503: 키움 시세를 못 받았어요.
+- 409: 현금이나 보유 수량이 모자라요. 404: 종목 마스터에 없는 종목(ETF 포함). 503: 키움 시세를 못 받았어요.
 - 주문 내역: `GET /api/v1/orders/me` (최신순 100건)
 - 마을은 주문으로만 바뀌어요. 현금으로 건물(주식)을 사서 마을을 만들어요. 예전 `PUT /portfolio/me`는 없어졌어요(405).
 
 ## 9. 학습 모드 (퀘스트)
 
-골짜기 15개예요(2026-12-08). `src/fortfolio/data.js`의 `STAGES`와 같은 순서·이름·마을이고, 코드는 `stage_1`~`stage_15`예요. 1장 5개, 2장 6개, 3장 4개예요.
+골짜기 14개예요. `src/fortfolio/data.js`의 `STAGES`와 같은 순서·이름·마을이고, 코드는 `stage_1`~`stage_14`예요. 1장 5개, 2장 6개, 3장 3개예요.
+
+- **2026-12-09:** KODEX 200이 들어 있던 3장 마지막 골짜기 `stage_15`(마지막 성)를 ETF와 함께 없앴어요. 앱의 `STAGES`에서도 빼야 해요. 남겨 두면 공격할 때 `404`예요.
 
 - `GET /api/v1/quests`: `[{ "code": "stage_1", "title": "반도체 골짜기", "chapter": 1, "sector_code": "50", "holdings": [{ "symbol": "005930", "name": "삼성전자", "weight": 0.5 }, …], "star_reward": "30000", "stars": 0 }]`
   - `stars`: 내 최고 별(0이면 아직 못 깬 골짜기). `sector_code`는 대장 마을이면 `null`이에요.
@@ -535,4 +537,4 @@ localStorage.removeItem("token");
 ## 14. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.
-- 인버스·레버리지·채권·원자재·해외 ETF
+- ETF(2026-12-09에 뺐어요)

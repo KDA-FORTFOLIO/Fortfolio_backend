@@ -118,7 +118,7 @@ python -m app.krics fetch          # KRX index site -> app/data/krics_stocks.csv
 python -m app.krics load --prune   # CSV + app/data/stock_sector_overrides.csv -> stocks
 ```
 
-KRICS covers domestic listings only, and foreign stocks are left out for now. Domestic ETFs are manual rows with market `ETF` and the group they hold (`0010` for a whole-market ETF such as KODEX 200); each also needs an entry in the stress bundle (a test fails without one; see `analysis/README.md`). A correction (or, later, a foreign stock) goes in `app/data/stock_sector_overrides.csv` with one of the 24 group codes; a manual row wins over the KRX row, and `--prune` deletes rows taken out of either file. KRX reclassifies every April: fetch again, review the CSV diff in a pull request, then load.
+KRICS covers domestic listings only, and foreign stocks are left out for now. ETFs are out of the game (2026-12-09, migration 0014). A correction (or, later, a foreign stock) goes in `app/data/stock_sector_overrides.csv` with one of the 24 group codes; a manual row wins over the KRX row, and `--prune` deletes rows taken out of either file. KRX reclassifies every April: fetch again, review the CSV diff in a pull request, then load.
 
 ## Database
 
