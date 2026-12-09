@@ -89,3 +89,22 @@ class SubquestTask(Base):
     owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     code: Mapped[str] = mapped_column(String(20), primary_key=True)
     done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class TierBox(Base):
+    """A tier reward box, opened: one share of a random stock in the tier's band (app/api/routes/subquests.py).
+
+    box is f{rank} for the first time at a tier, m{YYYY-MM} (KST) for a month's box.
+    """
+
+    __tablename__ = "tier_boxes"
+    __table_args__ = (UniqueConstraint("owner_id", "box"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    box: Mapped[str] = mapped_column(String(10))
+    rank: Mapped[int] = mapped_column(Integer)  # tier, 0 bronze .. 5 영웅
+    symbol: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(100))
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

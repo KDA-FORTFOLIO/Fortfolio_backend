@@ -136,3 +136,27 @@ async def test_hero_box_has_no_ceiling(client, market):
     stock, quote = await subquests.draw_stock(db, app.state.prices, 6)
     await sessions.aclose()
     assert (stock.symbol, quote.price) == ("373220", 900_000)
+
+
+async def test_tier_boxes_first_per_tier_reached_and_one_a_month(client, market):
+    db, sessions = await _db()
+    add_cash(db, "me", Decimal(3_000_000), "seed_grant")  # silver (rank 1)
+    await db.commit()
+    await sessions.aclose()
+    assert (await client.get("/api/v1/tier/boxes", headers=ME)).json() == []
+
+    first = await client.post("/api/v1/tier/boxes/f1/open", headers=ME)
+    assert first.status_code == 200
+    assert (first.json()["box"], first.json()["rank"], first.json()["symbol"]) == ("f1", 1, "035720")  # silver band
+    assert (await client.post("/api/v1/tier/boxes/f0/open", headers=ME)).json()["symbol"] == "000660"  # skipped tiers too
+    assert (await client.post("/api/v1/tier/boxes/f1/open", headers=ME)).status_code == 409  # once
+    assert (await client.post("/api/v1/tier/boxes/f2/open", headers=ME)).status_code == 409  # gold not reached
+    assert (await client.post("/api/v1/tier/boxes/f9/open", headers=ME)).status_code == 404
+
+    month = (await client.post("/api/v1/tier/boxes/m/open", headers=ME)).json()
+    assert month["box"].startswith("m20") and month["rank"] == 1
+    assert (await client.post("/api/v1/tier/boxes/m/open", headers=ME)).status_code == 409  # once a month
+
+    village = (await client.get("/api/v1/villages/me", headers=ME)).json()
+    assert {h["symbol"]: Decimal(h["quantity"]) for h in village["holdings"]} == {"035720": 2, "000660": 1}
+    assert len((await client.get("/api/v1/tier/boxes", headers=ME)).json()) == 3

@@ -164,3 +164,16 @@ class SubquestView(BaseModel):
     cleared: bool
     # The opened box; null until opened.
     box: SubquestBoxView | None
+
+
+class TierBoxView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    # f0-f5: first time at that tier. m2026-12: that month's box.
+    box: str
+    # Tier, 0 bronze .. 5 영웅; the stock came from that tier's band (stage rank + 1 of the sub-quests).
+    rank: int
+    symbol: str
+    name: str
+    price: Decimal
+    opened_at: datetime
