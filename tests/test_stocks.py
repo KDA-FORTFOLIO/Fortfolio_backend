@@ -23,6 +23,12 @@ LISTS = {
     ],
     "10": [{"code": "247540", "name": "에코프로비엠", "listCount": "0000000097801344", "lastPrice": "00150000"}],
 }
+INFO = {  # ka10001 as Kiwoom sent it for 파두 (2026-12-09), code changed to the seeded stock
+    "stk_cd": "005930", "stk_nm": "삼성전자", "flo_stk": "50064", "mac": "15845", "for_exh_rt": "+26.00",
+    "per": "", "eps": "-1530", "roe": "-131.1", "pbr": "81.00", "bps": "391", "dstr_rt": "82.7",
+    "250hgst": "+129400", "250lwst": "-21200", "250hgst_pric_dt": "20260522", "250lwst_pric_dt": "20251218",
+    "cur_prc": "-31650", "pred_pre": "-250", "flu_rt": "-0.78",
+}
 MINUTES = [  # newest first, as Kiwoom sends them
     {"cntr_tm": "20261204153100", "open_pric": "-189600", "high_pric": "-189700", "low_pric": "-189500", "cur_prc": "-189600", "trde_qty": "272"},
     {"cntr_tm": "20261204153000", "open_pric": "+190000", "high_pric": "+190100", "low_pric": "-189400", "cur_prc": "-189500", "trde_qty": "1000"},
@@ -38,6 +44,8 @@ def transport(calls: list):
             return httpx.Response(200, json={"return_code": 0, "token": "T", "expires_dt": "29991231235959"})
         if api_id == "ka10099":
             return httpx.Response(200, json={"return_code": 0, "list": LISTS[body["mrkt_tp"]]})
+        if api_id == "ka10001" and body["stk_cd"] == "005930":
+            return httpx.Response(200, json={"return_code": 0, **INFO})
         if api_id == "ka10080" and body["stk_cd"] == "005930":
             return httpx.Response(200, json={"return_code": 0, "stk_min_pole_chart_qry": MINUTES})
         return httpx.Response(200, json={"return_code": 2, "return_msg": "no such stock"})
@@ -121,3 +129,48 @@ async def test_chart_oldest_first_and_cached(client):
     assert calls.count("ka10080") == 2  # the second 005930 request came from the cache
     assert missing.status_code == 502
     assert (await client.get("/api/v1/charts/005930", headers=ME)).status_code == 503  # no Kiwoom keys
+
+
+async def test_stock_info_financials_indicators_and_peers(client):
+    db, sessions = await seed_stocks()
+    (await db.get(Stock, "000660")).market_cap = 2
+    (await db.get(Stock, "247540")).market_cap = 1
+    await db.commit()
+    await sessions.aclose()
+
+    calls = []
+    app.state.prices = PriceService(KiwoomClient("mock", "k", "s", transport=transport(calls), min_interval=0))
+    try:
+        body = (await client.get("/api/v1/stocks/005930/info", headers=ME)).json()
+        await client.get("/api/v1/stocks/005930/info", headers=ME)
+    finally:
+        await app.state.prices.aclose()
+        app.state.prices = None
+    assert calls.count("ka10001") == 1  # the second request came from the cache
+
+    years = body["financials"]
+    assert body["unit"] == "백만원" and years == sorted(years, key=lambda y: y["year"])
+    latest = next(y for y in years if y["year"] == 2025)
+    assert latest["statement"] == "연결" and latest["revenue"] == 333_605_938  # DART 2025 사업보고서
+    assert latest["debt_ratio"] == round(latest["liabilities"] / latest["equity"] * 100, 1)
+
+    info = body["indicators"]
+    assert info["per"] is None and Decimal(info["pbr"]) == Decimal("81.00") and Decimal(info["roe"]) == Decimal("-131.1")
+    assert info["market_cap"] == 15845 * 100_000_000 and info["listed_shares"] == 50_064_000
+    assert Decimal(info["high_250"]) == 129400 and Decimal(info["low_250"]) == 21200 and info["low_250_date"] == "2025-12-18"
+
+    assert [p["symbol"] for p in body["peers"]] == ["000660", "247540"]  # same group, by market cap, itself left out
+    assert body["peers"][0]["latest"]["year"] >= 2024
+
+    without_kiwoom = (await client.get("/api/v1/stocks/005930/info", headers=ME)).json()
+    assert without_kiwoom["indicators"] is None and without_kiwoom["financials"] == years
+    assert (await client.get("/api/v1/stocks/999999/info", headers=ME)).status_code == 404
+
+
+def test_financial_ratios():
+    from app.services.financials import FinancialYear
+
+    fadu = FinancialYear(2025, "연결", 92419, -65470, -75672, -76218, 96118, 122427, 90068, 102633, 4949, -217132, 19794)
+    assert fadu.debt_ratio == 518.5 and fadu.operating_margin == -70.8 and fadu.current_ratio == 106.7
+    broke = FinancialYear(2025, "별도", 0, -1, -1, -1, 1, 1, 1, 2, 1, -5, -1)
+    assert broke.debt_ratio is None and broke.operating_margin is None

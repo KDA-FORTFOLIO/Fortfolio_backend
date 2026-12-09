@@ -16,13 +16,14 @@ import httpx
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
-from app.integrations.kiwoom.client import Candle, KiwoomClient, KiwoomError, KiwoomTokenError, Quote
+from app.integrations.kiwoom.client import Candle, KiwoomClient, KiwoomError, KiwoomTokenError, Quote, StockInfo
 from app.integrations.kiwoom.realtime import RealtimeFeed
 
 log = logging.getLogger(__name__)
 
 REST_TTL = timedelta(seconds=60)
 CHART_TTL = {"minute": timedelta(seconds=30), "day": timedelta(minutes=10)}
+INFO_TTL = timedelta(minutes=10)  # PER·PBR move with the price; the filings behind them change a few times a year
 
 
 class PriceService:
@@ -33,6 +34,8 @@ class PriceService:
         self._fetch_lock = asyncio.Lock()
         self._charts: dict[tuple[str, str], tuple[datetime, list[Candle]]] = {}
         self._chart_lock = asyncio.Lock()
+        self._infos: dict[str, StockInfo] = {}
+        self._info_lock = asyncio.Lock()
         self.feed = RealtimeFeed(client, self._store) if realtime else None
 
     def _store(self, quote: Quote) -> None:
@@ -90,6 +93,15 @@ class PriceService:
             if cached is None or datetime.now(timezone.utc) - cached[0] >= CHART_TTL[interval]:
                 # shortcut: the cache keeps every symbol ever charted; add eviction if memory grows.
                 cached = self._charts[key] = (datetime.now(timezone.utc), await self._client.chart(symbol, interval))
+        return cached
+
+    async def stock_info(self, symbol: str) -> StockInfo:
+        """Valuation figures fetched at most once per INFO_TTL per symbol; raises KiwoomError."""
+        async with self._info_lock:
+            cached = self._infos.get(symbol)
+            if cached is None or datetime.now(timezone.utc) - cached.as_of >= INFO_TTL:
+                # shortcut: like the chart cache, every symbol ever opened stays; add eviction if memory grows.
+                cached = self._infos[symbol] = await self._client.stock_info(symbol)
         return cached
 
     def start(self) -> None:

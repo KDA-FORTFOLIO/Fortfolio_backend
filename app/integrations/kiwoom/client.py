@@ -1,5 +1,5 @@
-"""Kiwoom REST client: access token, current price (ka10001, or many at once with ka10095), market list (ka10099)
-and minute/day charts (ka10080/ka10081).
+"""Kiwoom REST client: access token, current price (ka10001, or many at once with ka10095), market list (ka10099),
+minute/day charts (ka10080/ka10081) and a stock's valuation figures (ka10001: PER, PBR, ROE, 250-day range).
 
 Kiwoom answers business errors with HTTP 200; success or failure is only in
 the body's return_code. Numbers come back as strings, and price fields carry
@@ -13,7 +13,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 import httpx
@@ -67,6 +67,27 @@ class Candle:
     low: Decimal
     close: Decimal
     volume: Decimal
+
+
+@dataclass(frozen=True)
+class StockInfo:
+    """주식기본정보요청 (ka10001) figures Kiwoom computes from the latest filings; null where Kiwoom leaves it blank
+    (PER is blank for a loss)."""
+
+    per: Decimal | None
+    pbr: Decimal | None
+    eps: Decimal | None  # won
+    bps: Decimal | None  # won
+    roe: Decimal | None  # %
+    market_cap: int | None  # won (Kiwoom sends 억원)
+    listed_shares: int | None  # Kiwoom sends thousands
+    float_rate: Decimal | None  # 유통비율, %
+    foreign_exhaustion_rate: Decimal | None  # 외인소진률, %
+    high_250: Decimal | None
+    high_250_date: date | None
+    low_250: Decimal | None
+    low_250_date: date | None
+    as_of: datetime
 
 
 def to_decimal(value: object) -> Decimal | None:
@@ -208,6 +229,40 @@ class KiwoomClient:
             change_rate=to_decimal(row.get("flu_rt")),
             as_of=datetime.now(timezone.utc),
             source="rest",
+        )
+
+    async def stock_info(self, symbol: str) -> StockInfo:
+        """Valuation figures from 주식기본정보요청 (ka10001)."""
+        row = await self.post(STOCK_INFO_PATH, "ka10001", {"stk_cd": symbol})
+        if not row.get("stk_nm"):
+            raise KiwoomError("no_stock", f"no stock info for {symbol}")
+
+        def scaled(key: str, factor: int) -> int | None:
+            number = to_decimal(row.get(key))
+            return int(number * factor) if number is not None else None
+
+        def day(key: str) -> date | None:
+            text = str(row.get(key) or "")
+            try:
+                return datetime.strptime(text, "%Y%m%d").date()
+            except ValueError:
+                return None
+
+        return StockInfo(
+            per=to_decimal(row.get("per")),
+            pbr=to_decimal(row.get("pbr")),
+            eps=to_decimal(row.get("eps")),
+            bps=to_decimal(row.get("bps")),
+            roe=to_decimal(row.get("roe")),
+            market_cap=scaled("mac", 100_000_000),
+            listed_shares=scaled("flo_stk", 1000),
+            float_rate=to_decimal(row.get("dstr_rt")),
+            foreign_exhaustion_rate=to_decimal(row.get("for_exh_rt")),
+            high_250=to_price(row.get("250hgst")),
+            high_250_date=day("250hgst_pric_dt"),
+            low_250=to_price(row.get("250lwst")),
+            low_250_date=day("250lwst_pric_dt"),
+            as_of=datetime.now(timezone.utc),
         )
 
     async def market_list(self, market: str) -> list[dict]:
