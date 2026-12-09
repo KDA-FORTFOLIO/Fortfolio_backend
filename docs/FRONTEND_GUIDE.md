@@ -580,6 +580,49 @@ localStorage.removeItem("token");
   - `?pending=true`를 붙이면 요청만 지워요. 그 사이 친구가 됐으면 지우지 않고 `409`예요.
 - 친구는 바로가기 목록이에요. 친구가 아니어도 마을 구경(`GET /villages/{id}`)과 공격은 그대로 돼요.
 
+### 13-1. 1대1 대전 (2026-12-09)
+
+아무에게나 대전을 요청할 수 있어요(친구가 아니어도 돼요). **요청한 사람이 선공**이에요. 선공이 자기 카드 8장 중 3장으로 상대 마을을 공격하고, 그다음 후공이 같은 방식으로 선공 마을을 공격해요. 별은 PvP와 같은 규칙이고(카드가 시장보다 마을을 더 때리면 1개), **별이 많은 쪽이 이겨요.** 같으면 무승부라서 둘 다 "재경기"를 고르면 같은 순서로 새 카드 8장을 받아 다시 해요. 한 명이라도 "안 해요"면 무승부로 끝나요.
+- **돈은 PvP와 똑같아요.** 공격할 때마다 출정비(총자산 0.1%)를 내고, 별 1개마다 공격자 +1%, 방어자 −1/3%, 하루 한도도 같이 세요(4-1). 현금이 모자라 팔린 건물은 PvP처럼 `broken_buildings`에 남아요. 대전 공격은 받은 공격 목록(`/attacks/received`)과 공격 알림에는 나오지 않아요(대전 화면에서 보여요).
+- **대전 요청 알림:** 요청을 받으면 상대 기기로 푸시가 가요(12장과 같은 구독). 내용은 `{"title": "대전 요청이 왔어요", "body": "개미왕님이 1대1 대전을 신청했어요", "duel_id": "…"}`예요. 누르면 요청함이나 그 대전을 열어 주세요(공격 알림은 `attack_id`, 대전 요청은 `duel_id`로 구분).
+- **시간 제한이 없어요.** 대신 진행 중에는 각자 포기(`/forfeit`)할 수 있고, 포기하면 상대가 이겨요.
+- **실시간:** 서버가 먼저 알려 주지 않아요. 대전 화면에서 `GET /duels/{id}`를 2~3초마다 불러서 `turn`·`attacks`·`status`가 바뀌면 화면을 바꿔 주세요.
+
+**요청함(친구 아이콘)**
+- `GET /api/v1/duels` → 끝나지 않은 내 대전 목록(최신순). 줄마다 `{ id, challenger, challenger_icon, opponent, opponent_icon, status, round, turn, created_at }`예요.
+  - `status == "pending"`이고 `opponent == 나`인 줄이 **받은 대전 요청**이에요. `GET /friends`의 `incoming`(받은 친구 요청)과 합쳐서 "친구 요청"·"대전 요청"으로 구분해 보여 주세요.
+  - `status == "pending"`이고 `challenger == 나`면 내가 보낸 요청, `playing`·`tied`면 진행 중인 대전이에요.
+- `POST /api/v1/duels` `{"nickname": "고래"}` → `201`, 대전 하나(아래 모양, `status: "pending"`).
+  - 없는 닉네임 `404`, 상대 마을이 없으면 `404`, 나 자신 `422`, 내 마을이 없으면 `409`, 이 사람과 이미 요청했거나 대전 중이면(누가 보냈든) `409`.
+- `POST /api/v1/duels/{id}/accept` → 받은 사람만. `status: "playing"`, 두 사람에게 카드 8장씩 나눠요. 내가 받은 요청이 아니면 `404`.
+- `DELETE /api/v1/duels/{id}` → `204`. 받은 요청 거절, 보낸 요청 취소 모두 이거예요. 이미 시작했으면 `409`(포기를 쓰세요).
+
+**대전 화면: `GET /api/v1/duels/{id}`** (두 사람만 볼 수 있어요, 아니면 `404`)
+```json
+{
+  "id": "…", "challenger": "개미왕", "challenger_icon": "battle", "opponent": "고래", "opponent_icon": null,
+  "status": "playing", "round": 1, "turn": "고래", "created_at": "…",
+  "challenger_stars": 2, "opponent_stars": 0,
+  "winner": null, "forfeited_by": null,
+  "challenger_rematch": null, "opponent_rematch": null,
+  "my_cards": [ /* GET /cards 의 카드 모양, 내 카드 8장 */ ],
+  "attacks": [ /* 이번 판 공격, 선공 것 먼저. 4-1의 POST /attacks 응답 모양 */ ]
+}
+```
+- `status`: `pending`(수락 전) → `playing` → `done`(끝) 또는 `tied`(무승부, 재경기 답 기다림) → 재경기면 다시 `playing`(`round` + 1).
+- `turn`: 지금 공격할 사람 닉네임(`playing`일 때만, 아니면 `null`). 상단 닉네임 표시는 **내 닉네임을 왼쪽**에 두고, `turn`인 쪽 테두리를 둘러 주세요. 공격할 마을은 `turn`이 아닌 사람의 마을이에요: 선공 차례면 `GET /villages/{opponent}`, 후공 차례면 `GET /villages/{challenger}`.
+- `my_cards`: 내 이번 판 카드 8장. 수락 전과 내가 공격한 뒤에는 `[]`예요. 상대 카드는 오지 않아요.
+- `attacks`: 이번 판 공격 0~2개, 선공 것이 먼저예요. 한 개는 `POST /attacks` 응답과 같은 모양이에요(`card_results`, `destruction_pct`, `stars`, 돈 필드 `fee`·`reward`·`loss`). **결과 팝업은 이 두 개를 넘겨 보며 보여 주면 돼요.**
+- `winner`: 끝났을 때 이긴 사람. **내 닉네임이면 "승리!", 아니면 "패배!"**, `status == "done"`인데 `null`이면 무승부예요. `forfeited_by`가 있으면 그 사람이 포기한 거예요.
+- `challenger_stars`·`opponent_stars`: 이번 판 각자 얻은 별.
+- `challenger_rematch`·`opponent_rematch`: 무승부 뒤 각자의 답(`null` = 아직).
+
+**행동** (모두 바뀐 대전 전체를 돌려줘요)
+- `POST /api/v1/duels/{id}/attack` `{"card_codes": ["a", "b", "c"]}` → 내 차례에 내 카드에서 서로 다른 3장. 두 번째 공격이 들어가면 바로 승패(`done`) 또는 무승부(`tied`)가 정해져요.
+  - 내 차례가 아니거나 `playing`이 아니면 `409`, 내 카드에 없는 카드 `409`, 출정비를 낼 현금이 없으면 `409`("Not enough game cash"), 같은 카드 두 번 `422`, 모르는 카드 `404`. 상대가 그 사이 건물을 다 팔았으면 `404`(포기만 할 수 있어요).
+- `POST /api/v1/duels/{id}/rematch` `{"again": true}` → `tied`일 때만. 둘 다 `true`면 새 판이 시작되고, 누구든 `false`면 무승부로 끝나요.
+- `POST /api/v1/duels/{id}/forfeit` → `playing`일 때만. 상대가 이겨요.
+
 ## 14. 아직 백엔드에 없는 것
 
 이 기능들이 필요한 화면은 지금은 예시 데이터로 두세요.

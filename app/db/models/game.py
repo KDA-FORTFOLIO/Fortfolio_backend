@@ -70,6 +70,9 @@ class Attack(Base):
     # Stars that cost the defender after their daily cap, and the cash taken (also in cash_ledger).
     loss_stars: Mapped[int] = mapped_column(Integer, default=0)
     loss: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    # Set on a 1:1 duel's attack (no money moves); null on a normal PvP attack.
+    duel_id: Mapped[UUID | None] = mapped_column(ForeignKey("duels.id", ondelete="CASCADE"), nullable=True, index=True)
+    duel_round: Mapped[int | None] = mapped_column(Integer, nullable=True)
     holdings: Mapped[list["AttackHoldingSnapshot"]] = relationship(
         back_populates="attack", cascade="all, delete-orphan"
     )
@@ -164,3 +167,27 @@ class BrokenBuilding(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     attack: Mapped[Attack] = relationship(back_populates="broken_buildings")
+
+
+class Duel(Base):
+    """A 1:1 duel. The challenger asks and attacks first, then the opponent; more stars wins.
+
+    pending (asked) -> playing -> done, or tied -> playing again (round + 1) when both want a rematch.
+    Refusing or cancelling a request deletes the row. Each round deals each player 8 cards.
+    """
+
+    __tablename__ = "duels"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    challenger_id: Mapped[str] = mapped_column(String(16), index=True)
+    opponent_id: Mapped[str] = mapped_column(String(16), index=True)
+    status: Mapped[str] = mapped_column(String(8), default="pending")
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    challenger_cards: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    opponent_cards: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Answers to "play again?" after a tie; null until given.
+    challenger_rematch: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    opponent_rematch: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    winner_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    forfeited_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

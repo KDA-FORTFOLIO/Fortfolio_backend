@@ -348,7 +348,7 @@ async def my_hand(
     await _lock_raid_attacker(db, user_id)
     hand = await db.get(CardHand, user_id)
     if hand is None or any(bundle.card(code) is None for code in hand.card_codes):  # none yet, or the bundle changed
-        codes = secrets.SystemRandom().sample([card.code for card in bundle.cards], min(HAND_SIZE, len(bundle.cards)))
+        codes = deal_cards(bundle)
         if hand is None:
             db.add(CardHand(owner_id=user_id, card_codes=codes))
         else:
@@ -389,6 +389,44 @@ async def stress_test(
         equal_weight_return_pct=_pct(outcome["equal_weight_return_pct"]),
         impact_details=outcome["impact_details"],
     )
+
+
+def deal_cards(bundle: Bundle) -> list[str]:
+    return secrets.SystemRandom().sample([card.code for card in bundle.cards], min(HAND_SIZE, len(bundle.cards)))
+
+
+def new_attack(
+    bundle: Bundle, cards: list[Card], attacker_id: str, village: Portfolio, base_value: Decimal, **fields
+) -> Attack:
+    """The cards played on the village, with its snapshot and stars; money fields are left to the caller."""
+    attack = Attack(
+        id=uuid4(),
+        attacker_id=attacker_id,
+        defender_id=village.owner_id,
+        portfolio_synced_at=village.synced_at,
+        base_value=base_value,
+        holdings=[
+            AttackHoldingSnapshot(
+                symbol=holding.symbol,
+                name=holding.name,
+                quantity=holding.quantity,
+                price=holding.price,
+                market_value=holding.market_value,
+                weight=holding.market_value / base_value,
+                asset_group=holding.asset_group,
+            )
+            for holding in village.holdings
+        ],
+        **fields,
+    )
+    for result in play_cards(bundle, cards, _positions(village.holdings, base_value)):
+        attack.card_results.append(AttackCardResult(**result))
+    attack.weighted_return_pct = sum((result.weighted_return_pct for result in attack.card_results), Decimal(0))
+    attack.equal_weight_return_pct = sum(
+        (result.equal_weight_return_pct for result in attack.card_results), Decimal(0)
+    )
+    attack.stars = sum(result.star for result in attack.card_results)
+    return attack
 
 
 async def take_hand(db: AsyncSession, bundle: Bundle, owner_id: str, codes: list[str]) -> tuple[CardHand, list[Card]]:
@@ -581,6 +619,62 @@ async def release_raid(
     await db.commit()
 
 
+async def settle_attack(
+    db: AsyncSession,
+    request: Request,
+    bundle: Bundle,
+    cards: list[Card],
+    villages: dict[str, Portfolio],
+    attacker_id: str,
+    defender_id: str,
+    **fields,
+) -> Attack:
+    """Play the cards and move the money (rules at the top of this file). Both villages must be locked."""
+    portfolio = villages[defender_id]
+    base_value = sum((holding.market_value for holding in portfolio.holdings), Decimal("0"))
+    if not portfolio.holdings or base_value <= 0:
+        raise HTTPException(status_code=404, detail="Target's saved village was not found")
+    attacker_assets = await cash_balance(db, attacker_id) + (
+        await _village_now(villages[attacker_id], db, request)
+    ).current_total_value
+    defender_view = await _village_now(portfolio, db, request)
+    defender_assets = await cash_balance(db, defender_id) + defender_view.current_total_value
+
+    reward_left = DAILY_REWARD_STARS - await _stars_today(db, Attack.reward_stars, Attack.attacker_id, attacker_id)
+    paying = reward_left > 0  # at the cap: a free attack that moves no money
+    attack = new_attack(
+        bundle, cards, attacker_id, portfolio, base_value, **fields,
+        fee=_won(attacker_assets * ATTACK_FEE) if paying else Decimal(0),
+    )
+    if attack.fee > 0:
+        await spend(db, attacker_id, attack.fee, "attack_fee", str(attack.id))
+
+    if paying:
+        attack.reward_stars = min(attack.stars, reward_left)
+        attack.reward = _won(attacker_assets * STAR_REWARD * attack.reward_stars)
+        loss_left = DAILY_LOSS_STARS - await _stars_today(
+            db, Attack.loss_stars, Attack.defender_id, defender_id
+        )
+        attack.loss_stars = max(0, min(attack.stars, loss_left))
+        attack.loss = _won(defender_assets * attack.loss_stars / STAR_LOSS_DIVISOR)
+    db.add(attack)
+    await db.flush()
+    if attack.reward > 0:
+        add_cash(db, attacker_id, attack.reward, "attack_reward", str(attack.id))
+    if attack.loss > 0:
+        attack.loss = await _take_loss(db, attack, portfolio, defender_view)
+    return attack
+
+
+async def notify(db: AsyncSession, background: BackgroundTasks, owner_id: str, message: dict) -> None:
+    """Push to the device the player is signed in on, after the response so a slow push service waits for no one."""
+    device = await db.get(PushSubscription, owner_id)
+    if device is not None:
+        background.add_task(
+            push.send, {"endpoint": device.endpoint, "keys": {"p256dh": device.p256dh, "auth": device.auth}}, message
+        )
+
+
 @router.post("/attacks", response_model=AttackView, status_code=201, tags=["attacks"])
 async def create_attack(
     payload: AttackInput,
@@ -601,64 +695,8 @@ async def create_attack(
     # Both villages locked, in name order so A attacking B while B attacks A cannot deadlock.
     villages = {owner: await lock_village(db, owner) for owner in sorted([attacker_id, payload.defender_id])}
     await _check_attack_reservation(db, attacker_id, payload.defender_id, payload.reservation_id)
-    portfolio = villages[payload.defender_id]
-    base_value = sum((holding.market_value for holding in portfolio.holdings), Decimal("0"))
-    if not portfolio.holdings or base_value <= 0:
-        raise HTTPException(status_code=404, detail="Target's saved village was not found")
-    attacker_assets = await cash_balance(db, attacker_id) + (
-        await _village_now(villages[attacker_id], db, request)
-    ).current_total_value
-    defender_view = await _village_now(portfolio, db, request)
-    defender_assets = await cash_balance(db, payload.defender_id) + defender_view.current_total_value
-
-    reward_left = DAILY_REWARD_STARS - await _stars_today(db, Attack.reward_stars, Attack.attacker_id, attacker_id)
-    paying = reward_left > 0  # at the cap: a free attack that moves no money
-    attack = Attack(
-        id=uuid4(),
-        attacker_id=attacker_id,
-        defender_id=payload.defender_id,
-        portfolio_synced_at=portfolio.synced_at,
-        base_value=base_value,
-        fee=_won(attacker_assets * ATTACK_FEE) if paying else Decimal(0),
-        holdings=[
-            AttackHoldingSnapshot(
-                symbol=holding.symbol,
-                name=holding.name,
-                quantity=holding.quantity,
-                price=holding.price,
-                market_value=holding.market_value,
-                weight=holding.market_value / base_value,
-                asset_group=holding.asset_group,
-            )
-            for holding in portfolio.holdings
-        ],
-    )
-    if attack.fee > 0:
-        await spend(db, attacker_id, attack.fee, "attack_fee", str(attack.id))
-
-    for result in play_cards(bundle, cards, _positions(portfolio.holdings, base_value)):
-        attack.card_results.append(AttackCardResult(**result))
-    attack.weighted_return_pct = sum((result.weighted_return_pct for result in attack.card_results), Decimal(0))
-    attack.equal_weight_return_pct = sum(
-        (result.equal_weight_return_pct for result in attack.card_results), Decimal(0)
-    )
-    attack.stars = sum(result.star for result in attack.card_results)
-
-    if paying:
-        attack.reward_stars = min(attack.stars, reward_left)
-        attack.reward = _won(attacker_assets * STAR_REWARD * attack.reward_stars)
-        loss_left = DAILY_LOSS_STARS - await _stars_today(
-            db, Attack.loss_stars, Attack.defender_id, payload.defender_id
-        )
-        attack.loss_stars = max(0, min(attack.stars, loss_left))
-        attack.loss = _won(defender_assets * attack.loss_stars / STAR_LOSS_DIVISOR)
-    db.add(attack)
+    attack = await settle_attack(db, request, bundle, cards, villages, attacker_id, payload.defender_id)
     await db.delete(hand)  # one attack per hand; GET /hand/me deals the next one
-    await db.flush()
-    if attack.reward > 0:
-        add_cash(db, attacker_id, attack.reward, "attack_reward", str(attack.id))
-    if attack.loss > 0:
-        attack.loss = await _take_loss(db, attack, portfolio, defender_view)
     # Released with the attack: a failed one rolls back and keeps the reservation.
     await db.execute(
         delete(RaidReservation).where(
@@ -667,17 +705,14 @@ async def create_attack(
     )
     await db.commit()
 
-    device = await db.get(PushSubscription, payload.defender_id)
-    if device is not None:  # sent after the response, so a slow push service does not hold up the attacker
-        background.add_task(
-            push.send,
-            {"endpoint": device.endpoint, "keys": {"p256dh": device.p256dh, "auth": device.auth}},
-            {
-                "title": "마을이 공격받았어요",
-                "body": f"{attacker_id}님이 {', '.join(card.name for card in cards)} 카드로 공격했어요",
-                "attack_id": str(attack.id),
-            },
-        )
+    await notify(
+        db, background, payload.defender_id,
+        {
+            "title": "마을이 공격받았어요",
+            "body": f"{attacker_id}님이 {', '.join(card.name for card in cards)} 카드로 공격했어요",
+            "attack_id": str(attack.id),
+        },
+    )
 
     attack = await db.scalar(
         select(Attack)
@@ -695,7 +730,7 @@ async def received_attacks(user_id: str = Depends(current_user_id), db: AsyncSes
     """Attacks on my village, newest first (at most 50). Open one with GET /attacks/{id}."""
     attacks = await db.scalars(
         select(Attack)
-        .where(Attack.defender_id == user_id)
+        .where(Attack.defender_id == user_id, Attack.duel_id.is_(None))  # duel attacks show in the duel
         .options(selectinload(Attack.card_results))
         .order_by(Attack.attacked_at.desc())
         .limit(50)
