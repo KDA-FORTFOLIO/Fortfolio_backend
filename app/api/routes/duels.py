@@ -216,15 +216,21 @@ async def get_duel(
 @router.post("/{duel_id}/accept", response_model=DuelView)
 async def accept(
     duel_id: UUID,
+    background: BackgroundTasks,
     user_id: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
     bundle: Bundle = Depends(get_bundle),
 ):
+    """Accept a request to me; the challenger gets a push, as they attack first."""
     duel = await _my_duel(db, duel_id, user_id, state="pending")
     if user_id != duel.opponent_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No duel request to you")
     _deal(duel, bundle)
     await db.commit()
+    await notify(
+        db, background, duel.challenger_id,
+        {"title": "대전 요청을 수락했어요", "body": f"{user_id}님이 대전을 수락했어요. 먼저 공격하세요", "duel_id": str(duel.id)},
+    )
     return await _view(db, bundle, duel, user_id)
 
 

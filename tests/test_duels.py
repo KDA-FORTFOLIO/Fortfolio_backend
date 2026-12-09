@@ -165,3 +165,16 @@ async def test_request_notifies_the_opponent(client, sent):
     [(device, message)] = sent
     assert device["endpoint"] == SUBSCRIPTION["endpoint"]
     assert message == {"title": "대전 요청이 왔어요", "body": "ant님이 1대1 대전을 신청했어요", "duel_id": duel["id"]}
+
+
+async def test_accept_notifies_the_challenger(client, sent):
+    await add_players("ant", "whale")
+    for name in ("ant", "whale"):
+        await seed_village(name)
+    await client.put("/api/v1/push/subscription", json=SUBSCRIPTION, headers=as_("ant"))
+    duel = (await client.post(URL, json={"nickname": "whale"}, headers=as_("ant"))).json()
+    assert sent == []  # ant asked, so only whale would hear about the request
+    await client.post(f"{URL}/{duel['id']}/accept", headers=as_("whale"))
+    [(device, message)] = sent
+    assert device["endpoint"] == SUBSCRIPTION["endpoint"]
+    assert message == {"title": "대전 요청을 수락했어요", "body": "whale님이 대전을 수락했어요. 먼저 공격하세요", "duel_id": duel["id"]}
