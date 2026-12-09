@@ -178,3 +178,23 @@ async def test_accept_notifies_the_challenger(client, sent):
     [(device, message)] = sent
     assert device["endpoint"] == SUBSCRIPTION["endpoint"]
     assert message == {"title": "대전 요청을 수락했어요", "body": "whale님이 대전을 수락했어요. 먼저 공격하세요", "duel_id": duel["id"]}
+
+
+async def test_cards_shown_one_by_one(client):
+    await add_players("ant", "whale")
+    for name in ("ant", "whale"):
+        await seed_village(name)
+    duel = await start(client)
+    url = f"{URL}/{duel['id']}"
+    await set_cards(duel["id"], THREE, THREE)
+    show = lambda code, order, who="ant": client.post(f"{url}/play", json={"card_code": code, "order": order}, headers=as_(who))  # noqa: E731
+    assert (await show(THREE[0], 0, "whale")).status_code == 409  # not whale's turn
+    assert (await show("war_outbreak", 0)).status_code == 409  # not in ant's hand
+    assert (await show(THREE[0], 1)).status_code == 422  # nothing shown before it
+    await show(THREE[0], 0)
+    assert (await show(THREE[0], 1)).status_code == 422  # the same card twice
+    await show(THREE[1], 1)
+    assert (await client.get(url, headers=as_("whale"))).json()["played"] == THREE[:2]  # the other player sees them
+    assert (await show(THREE[2], 0)).json()["played"] == [THREE[2]]  # starting over replaces what came after
+    done = (await client.post(f"{url}/attack", json={"card_codes": THREE}, headers=as_("ant"))).json()
+    assert (done["turn"], done["played"]) == ("whale", [])  # the attack settles the turn and clears them

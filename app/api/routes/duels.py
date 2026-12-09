@@ -37,6 +37,12 @@ class DuelAttackInput(BaseModel):
     card_codes: list[str] = Field(min_length=3, max_length=3)
 
 
+class DuelPlayInput(BaseModel):
+    # The card shown, and how many cards came before it this turn (0 or 1; the third goes to /attack).
+    card_code: str
+    order: int = Field(ge=0, le=1)
+
+
 class RematchInput(BaseModel):
     again: bool
 
@@ -67,6 +73,8 @@ class DuelView(DuelSummaryView):
     opponent_rematch: bool | None
     # My 8 cards this round; empty before accepting and after my attack.
     my_cards: list[CardView]
+    # Cards the player on turn has shown so far this turn, in order; the attack itself settles all three.
+    played: list[str]
     # This round's attacks, challenger's first.
     attacks: list[AttackView]
 
@@ -126,6 +134,7 @@ async def _view(db: AsyncSession, bundle: Bundle, duel: Duel, user_id: str) -> D
         challenger_rematch=duel.challenger_rematch,
         opponent_rematch=duel.opponent_rematch,
         my_cards=[_card_view(bundle, bundle.card(code)) for code in codes if bundle.card(code) is not None],
+        played=duel.played or [],
         attacks=[_attack_view(attack) for attack in attacks],
     )
 
@@ -148,6 +157,7 @@ async def _has_village(db: AsyncSession, owner_id: str) -> bool:
 def _deal(duel: Duel, bundle: Bundle) -> None:
     duel.challenger_cards = deal_cards(bundle)
     duel.opponent_cards = deal_cards(bundle)
+    duel.played = None
     duel.status = "playing"
 
 
@@ -266,6 +276,7 @@ async def attack(
     villages = {owner: await lock_village(db, owner) for owner in sorted([user_id, other])}
     await settle_attack(db, request, bundle, cards, villages, user_id, other, duel_id=duel.id, duel_round=duel.round)
     setattr(duel, f"{side}_cards", None)
+    duel.played = None
 
     if duel.opponent_cards is None:  # both have attacked: settle the round
         stars = {attack.attacker_id: attack.stars for attack in await _round_attacks(db, duel)}
@@ -275,6 +286,31 @@ async def attack(
         else:
             duel.status = "done"
             duel.winner_id = duel.challenger_id if mine > theirs else duel.opponent_id
+    await db.commit()
+    return await _view(db, bundle, duel, user_id)
+
+
+@router.post("/{duel_id}/play", response_model=DuelView)
+async def play(
+    duel_id: UUID,
+    payload: DuelPlayInput,
+    user_id: str = Depends(current_user_id),
+    db: AsyncSession = Depends(get_db),
+    bundle: Bundle = Depends(get_bundle),
+):
+    """Show one of my first two cards before the attack, so the other player watches it land. Settles nothing.
+
+    order replaces what came after it, so a player who starts the turn over (a reload) shows the new cards.
+    """
+    duel = await _my_duel(db, duel_id, user_id, state="playing")
+    if _turn(duel) != user_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Not your turn")
+    shown = (duel.played or [])[: payload.order]
+    if payload.order > len(duel.played or []) or payload.card_code in shown:
+        raise HTTPException(422, "Show the cards in order, each once")
+    if payload.card_code not in getattr(duel, f"{_side(duel, user_id)}_cards"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cards are not in your duel hand")
+    duel.played = [*shown, payload.card_code]
     await db.commit()
     return await _view(db, bundle, duel, user_id)
 

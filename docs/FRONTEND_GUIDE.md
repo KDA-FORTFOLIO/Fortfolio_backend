@@ -612,6 +612,7 @@ localStorage.removeItem("token");
 ```
 - `status`: `pending`(수락 전) → `playing` → `done`(끝) 또는 `tied`(무승부, 재경기 답 기다림) → 재경기면 다시 `playing`(`round` + 1).
 - `turn`: 지금 공격할 사람 닉네임(`playing`일 때만, 아니면 `null`). 상단 닉네임 표시는 **내 닉네임을 왼쪽**에 두고, `turn`인 쪽 테두리를 둘러 주세요. 공격할 마을은 `turn`이 아닌 사람의 마을이에요: 선공 차례면 `GET /villages/{opponent}`, 후공 차례면 `GET /villages/{challenger}`.
+- `played`: 지금 차례 사람이 이번 차례에 `/play`로 낸 카드 코드(0~2장). 상대는 이걸 보고 카드마다 내 마을에 연출해요.
 - `my_cards`: 내 이번 판 카드 8장. 수락 전과 내가 공격한 뒤에는 `[]`예요. 상대 카드는 오지 않아요.
 - `attacks`: 이번 판 공격 0~2개, 선공 것이 먼저예요. 한 개는 `POST /attacks` 응답과 같은 모양이에요(`card_results`, `destruction_pct`, `stars`, 돈 필드 `fee`·`reward`·`loss`). **결과 팝업은 이 두 개를 넘겨 보며 보여 주면 돼요.**
 - `winner`: 끝났을 때 이긴 사람. **내 닉네임이면 "승리!", 아니면 "패배!"**, `status == "done"`인데 `null`이면 무승부예요. `forfeited_by`가 있으면 그 사람이 포기한 거예요.
@@ -621,6 +622,8 @@ localStorage.removeItem("token");
 **행동** (모두 바뀐 대전 전체를 돌려줘요)
 - `POST /api/v1/duels/{id}/attack` `{"card_codes": ["a", "b", "c"]}` → 내 차례에 내 카드에서 서로 다른 3장. 두 번째 공격이 들어가면 바로 승패(`done`) 또는 무승부(`tied`)가 정해져요.
   - 내 차례가 아니거나 `playing`이 아니면 `409`, 내 카드에 없는 카드 `409`, 출정비를 낼 현금이 없으면 `409`("Not enough game cash"), 같은 카드 두 번 `422`, 모르는 카드 `404`. 상대가 그 사이 건물을 다 팔았으면 `404`(포기만 할 수 있어요).
+- `POST /api/v1/duels/{id}/play` `{"card_code": "a", "order": 0}` → 내 차례에 첫째(`order: 0`)·둘째(`order: 1`) 카드를 낼 때마다 불러 주세요. 정산은 없고, 상대가 `GET /duels/{id}`의 `played`(지금 차례 사람이 이번 차례에 낸 카드, 순서대로)로 한 장씩 연출을 볼 수 있어요. 셋째 장은 지금처럼 `/attack`에 세 장을 함께 보내면 정산되고 `played`는 `[]`로 돌아가요.
+  - `order`는 그 앞에 낸 장 수예요. 새로 처음부터 내면(새로고침 등) 그 뒤의 카드는 지워져요. 순서가 맞지 않거나 같은 카드를 두 번 내면 `422`, 내 차례가 아니거나 내 카드가 아니면 `409`.
 - `POST /api/v1/duels/{id}/rematch` `{"again": true}` → `tied`일 때만. 둘 다 `true`면 새 판이 시작되고, 누구든 `false`면 무승부로 끝나요.
 - `POST /api/v1/duels/{id}/forfeit` → `playing`일 때만. 상대가 이겨요.
 
