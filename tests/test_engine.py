@@ -26,7 +26,7 @@ def test_published_bundle_cards(bundle):
     assert codes[:4] == ["tightening_shock", "financial_crisis", "pandemic", "war_outbreak"]
     kinds = [card.kind for card in bundle.cards]
     # low-confidence cards (all factor cards among them) are not published
-    assert (kinds.count("event"), kinds.count("sector"), kinds.count("factor")) == (45, 1, 0)
+    assert (kinds.count("event"), kinds.count("sector"), kinds.count("factor")) == (45, 16, 0)
     for card in bundle.cards:
         assert card.confidence in {"high", "medium"} and card.confidence_note
 
@@ -35,6 +35,14 @@ def test_event_card_replays_the_real_sector_move(bundle):
     card = bundle.card("pandemic")
     model = bundle.stocks["005930"]
     assert point_impact(bundle, "pandemic", "005930") == pytest.approx(math.expm1(model.beta * card.sector_moves[model.cell]))
+
+
+def test_sector_card_replays_the_real_sector_move(bundle):
+    # The industry cards added 2026-12-09 go through the same replay: beta x the cell's real move.
+    card = bundle.card("deepseek_2025")
+    model = bundle.stocks["000660"]
+    assert point_impact(bundle, "deepseek_2025", "000660") == pytest.approx(math.expm1(model.beta * card.sector_moves[model.cell]))
+    assert card.sector_moves["5030|ALL"] < card.sector_moves["ALL"]
 
 
 def test_every_krics_stock_gets_a_model(bundle):
