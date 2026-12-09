@@ -301,6 +301,35 @@ export async function enter(nickname, pin) {
 - 실시간처럼 보이게 하려면 차트 화면에서 30초마다 다시 부르세요. 그 사이 마지막 봉은 `GET /prices`의 현재가로 움직여도 돼요.
 - 502: 키움이 차트를 못 줬어요(없는 종목 등). 503: 서버에 키움 키가 없어요.
 
+### 5-4. 종목 정보: `GET /api/v1/stocks/{symbol}/info`
+
+상점이나 보유 종목에서 종목을 눌렀을 때 보여 줄 정보예요. `GET /stocks` 한 줄과 같은 칸에 아래가 더 붙어요.
+
+```json
+{
+  "symbol": "440110", "name": "파두", "group_name": "반도체 및 디스플레이", "holders": 3, "…": "…",
+  "unit": "백만원",
+  "financials_source": "DART OpenAPI 주요계정 (사업보고서, 연간)",
+  "financials": [
+    { "year": 2025, "statement": "연결", "revenue": 92419, "operating_income": -65470, "pretax_income": -75672,
+      "net_income": -76218, "current_assets": 96118, "assets": 122427, "current_liabilities": 90068,
+      "liabilities": 102633, "capital_stock": 4949, "retained_earnings": -217132, "equity": 19794,
+      "debt_ratio": 518.5, "operating_margin": -70.8, "net_margin": -82.5, "current_ratio": 106.7 }
+  ],
+  "indicators": { "per": null, "pbr": "81.00", "eps": "-1530", "bps": "391", "roe": "-131.1",
+    "market_cap": 1584500000000, "listed_shares": 50064000, "float_rate": "82.7", "foreign_exhaustion_rate": "26.00",
+    "high_250": "129400", "high_250_date": "2026-05-22", "low_250": "21200", "low_250_date": "2025-12-18", "as_of": "…" },
+  "peers": [{ "symbol": "005930", "name": "삼성전자", "market_cap": 1, "latest": { "year": 2025, "…": "…" } }]
+}
+```
+
+- **`financials`**: DART 사업보고서(연간) 주요 계정이에요. 오래된 해부터 와요(2014년부터). 새 사업보고서가 나오면(보통 3월) 서버가 DART에서 받아 와서 해가 늘어나요. 그래서 처음 여는 사람은 1~2초 더 기다릴 수 있어요. 금액 단위는 **백만원**이에요(억원은 ÷100). 연결 재무제표가 있으면 연결, 없으면 별도예요(`statement`).
+  - 비율은 %예요. `debt_ratio`(부채 ÷ 자본)는 자본이 0 이하면 `null`, `operating_margin`·`net_margin`은 매출이 없으면 `null`이에요.
+  - ETF와 DART에 사업보고서가 없는 종목은 빈 목록이에요. 분기 실적, 매출원가·판관비, 현금흐름은 아직 없어요.
+- **`indicators`**: 키움 주식기본정보(ka10001) 값이에요. 서버가 종목마다 10분 동안 기억해요. 적자면 `per`가 `null`이에요. 키움이 응답하지 않거나 서버에 키가 없으면 `indicators` 전체가 `null`이고, 나머지는 그대로 와요.
+- **`peers`**: 같은 KRICS 중분류에서 시가총액이 큰 5종목(자기 자신 빼고)과 각자의 최근 연도 재무예요.
+- 없는 종목은 `404`예요.
+
 ## 6. 현금: `GET /api/v1/cash/me`
 
 ```json

@@ -11,6 +11,7 @@ from app.db.models.game import (
     RaidReservation,
 )
 from app.db.models.economy import CashEntry, Order, QuestProgress
+from app.db.models.financial import DartCorp, FinancialCheck, FinancialYearRecord
 from app.db.models.player import Friendship, Player, PushSubscription
 from app.db.models.stock import KricsSector, Stock
 
@@ -21,6 +22,9 @@ __all__ = [
     "BrokenBuilding",
     "CardHand",
     "CashEntry",
+    "DartCorp",
+    "FinancialCheck",
+    "FinancialYearRecord",
     "Friendship",
     "KricsSector",
     "Order",

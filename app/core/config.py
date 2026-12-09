@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     kiwoom_secret_key: SecretStr | None = None
     # Keep one websocket open for 0B (주식체결) ticks of the symbols the app has priced.
     kiwoom_realtime: bool = False
+    # OpenDART key (opendart.fss.or.kr). Without it stock pages show only app/data/financials.json.
+    dart_api_key: SecretStr | None = None
     # Web Push (VAPID). Without the key no notification is sent. New key: python -m app.services.push
     vapid_private_key: SecretStr | None = None
     # Contact the push services see for this server; must be an https: or mailto: URL.
@@ -58,6 +60,11 @@ class Settings(BaseSettings):
         app_key = self.kiwoom_app_key.get_secret_value().strip() if self.kiwoom_app_key else ""
         secret_key = self.kiwoom_secret_key.get_secret_value().strip() if self.kiwoom_secret_key else ""
         return (app_key, secret_key) if app_key and secret_key else None
+
+    @property
+    def dart_key(self) -> str | None:
+        key = self.dart_api_key.get_secret_value().strip() if self.dart_api_key else ""
+        return key or None
 
     @property
     def database_connect_args(self) -> dict:
