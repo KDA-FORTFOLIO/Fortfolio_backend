@@ -10,7 +10,7 @@ from app.db.models.game import (
     PortfolioHolding,
     RaidReservation,
 )
-from app.db.models.economy import CashEntry, Order, QuestProgress, QuestQuiz, SubquestBox, SubquestTask
+from app.db.models.economy import CashEntry, Order, QuestProgress, SubquestBox, SubquestTask
 from app.db.models.financial import DartCorp, FinancialCheck, FinancialYearRecord
 from app.db.models.player import Friendship, Player, PushSubscription
 from app.db.models.stock import KricsSector, Stock
@@ -33,7 +33,6 @@ __all__ = [
     "PortfolioHolding",
     "PushSubscription",
     "QuestProgress",
-    "QuestQuiz",
     "RaidReservation",
     "Stock",
     "SubquestBox",

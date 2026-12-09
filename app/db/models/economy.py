@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, Integer, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -59,18 +59,6 @@ class QuestProgress(Base):
     quest_code: Mapped[str] = mapped_column(String(80))
     # First success.
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-
-
-class QuestQuiz(Base):
-    """The four cards dealt for a valley's card quiz, kept until answered right so asking again does not redeal."""
-
-    __tablename__ = "quest_quizzes"
-
-    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    quest_code: Mapped[str] = mapped_column(String(80), primary_key=True)
-    card_codes: Mapped[list[str]] = mapped_column(JSON)
-    answer: Mapped[str] = mapped_column(String(80))
-    dealt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class SubquestBox(Base):

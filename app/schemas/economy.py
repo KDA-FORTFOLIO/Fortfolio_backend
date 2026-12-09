@@ -85,32 +85,40 @@ class QuestHoldingView(BaseModel):
 class QuestView(BaseModel):
     code: str
     title: str
+    # 0-2 as the app numbers them: stages 1-4, 5-8, 9-15.
     chapter: int
     # KRICS sector the valley is about; null for a boss village.
     sector_code: str | None
     # The NPC village.
     holdings: list[QuestHoldingView]
-    # quiz: pick the card that hit this sector (GET/POST /quests/{code}/quiz). battle: attack with three cards.
+    # quiz: play one of `cards` at a time (POST /quests/{code}/play). battle: attack with three cards from the hand.
     mode: Literal["quiz", "battle"]
-    # Paid on the first success only: 90,000 / 150,000 / 300,000 by chapter.
+    # Quiz only: the four cards, in code order (the answer is not marked).
+    cards: list[str] | None
+    # Paid on the first success only: 60,000 / 100,000 / 200,000 by chapter.
     reward: Decimal
     cleared: bool
 
 
-class QuizCardView(BaseModel):
-    code: str
+class QuizHoldingImpactView(BaseModel):
+    symbol: str
     name: str
+    weight: float
+    impact_pct: float
 
 
-class QuestQuizView(BaseModel):
-    quest_code: str
-    # Four cards in random order: one hit the valley's sector, three hit other sectors.
-    cards: list[QuizCardView]
+class QuizImpactView(BaseModel):
+    # The card's own sector move on the village, without the market it moved with (0 for a card about another sector).
+    weighted_return_pct: Decimal
+    holdings: list[QuizHoldingImpactView]
 
 
-class QuestAnswerView(BaseModel):
+class QuestPlayView(BaseModel):
+    card_code: str
+    card_name: str
     correct: bool
-    # Cash paid by this answer (only the first success pays).
+    impact: QuizImpactView
+    # Cash paid by this play (only the first success pays).
     reward: Decimal
     quest: QuestView
     cash_balance: Decimal

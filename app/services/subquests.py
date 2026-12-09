@@ -128,6 +128,7 @@ def _cleared(r: Record, codes: list[str]) -> bool:
 
 
 def _chapter(n: int) -> list[str]:
+    """Valley codes of chapter n, numbered 0-2 like the app (1장 is 0)."""
     return [quest.code for quest in quest_defs().values() if quest.chapter == n]
 
 
@@ -150,28 +151,28 @@ TASKS: dict[int, list[Task]] = {
         Task("village", "서로 다른 종목 2개 갖기", lambda r: len(r.symbols) >= 2),
     ],
     2: [
-        Task("adventure", "1장 다섯 마을 모두 깨기", lambda r: _cleared(r, _chapter(1))),
+        Task("adventure", "1장 마을 모두 깨기", lambda r: _cleared(r, _chapter(0))),
         Task("battle", "한 판에 별 2개", lambda r: _run(r.attack_stars, 2, 1)),
         Task("shop1", "서로 다른 섹터 3곳 건물 갖기", lambda r: len(r.sectors) >= 3),
         Task("shop2", "비교 탭에서 같은 업종 시총 1위 종목 사기", lambda b: b.top_cap_in_group, on_buy=True),
         Task("village", "총자산 200만 원 이상", lambda r: r.total_assets >= 2_000_000),
     ],
     3: [
-        Task("adventure", "2-2 약초 마을 깨기", lambda r: _cleared(r, ["stage_7"])),
+        Task("adventure", "2-1 약초 마을 깨기", lambda r: _cleared(r, ["stage_5"])),
         Task("battle", "2번 연속 별 2개 이상", lambda r: _run(r.attack_stars, 2, 2)),
         Task("shop1", "ROE 10% 이상 종목 사기", lambda b: _roe_at_least(b, 10), on_buy=True),
         Task("shop2", "3년 연속 영업이익 흑자 종목 사기", _operating_profit_3_years, on_buy=True),
         Task("village", "총자산 500만 원 이상", lambda r: r.total_assets >= 5_000_000),
     ],
     4: [
-        Task("adventure", "2장 모두 깨기", lambda r: _cleared(r, _chapter(2))),
+        Task("adventure", "2장 모두 깨기", lambda r: _cleared(r, _chapter(1))),
         Task("battle", "한 판에 별 3개", lambda r: _run(r.attack_stars, 3, 1)),
         Task("shop1", "부채비율 100% 이하 종목 사기", lambda b: _debt_at_most(b, 100), on_buy=True),
         Task("shop2", "유동비율 150% 이상 종목 사기", lambda b: _current_at_least(b, 150), on_buy=True),
         Task("village", "서로 다른 종목 5개 갖기", lambda r: len(r.symbols) >= 5),
     ],
     5: [
-        Task("adventure", "3-2 방패 마을 깨기", lambda r: _cleared(r, ["stage_13"])),
+        Task("adventure", "3-5 방패 마을 깨기", lambda r: _cleared(r, ["stage_13"])),
         Task("battle", "3번 연속 별 3개", lambda r: _run(r.attack_stars, 3, 3)),
         Task("shop1", "PBR 1배 이하이면서 흑자인 종목 사기",
              lambda b: b.pbr is not None and 0 < b.pbr <= 1 and _profitable(b), on_buy=True),
@@ -179,8 +180,7 @@ TASKS: dict[int, list[Task]] = {
         Task("village", "산 값보다 비싸게 팔아 수익 내기", lambda r: r.sold_at_profit),
     ],
     6: [
-        # The plan says 15곳; stage_15 went with the ETFs (2026-12-09), so it is every valley left.
-        Task("adventure", "모든 골짜기 깨기", lambda r: _cleared(r, list(quest_defs()))),
+        Task("adventure", "15곳 모두 깨기", lambda r: _cleared(r, list(quest_defs()))),
         Task("battle", "5번 연속 별 3개", lambda r: _run(r.attack_stars, 3, 5)),
         Task("shop1", "PER 15배 이하, ROE 10% 이상, 부채비율 100% 이하를 모두 맞는 종목 사기",
              lambda b: _per_at_most(b, 15) and _roe_at_least(b, 10) and _debt_at_most(b, 100), on_buy=True),

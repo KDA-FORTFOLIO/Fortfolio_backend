@@ -1,46 +1,38 @@
-"""Learning mode: 14 NPC valleys in three chapters (app/data/quests.json, copied from the app's STAGES).
+"""Learning mode: 15 NPC valleys in three chapters (app/data/quests.json, the app's STAGES; 2026-12-09 request).
 
-A valley about one sector is a card quiz (2026-12-09): four sector cards, one that hit that
-sector and three that hit other sectors; the player picks until right. A valley with no such
-card (소비재 상점 거리, the boss villages) is still attacked like PvP with three cards from the
-hand, and it is a success when one card hurts the village more than its market average.
-There are no stars: the first success pays CLEAR_REWARD[chapter]; later ones pay nothing.
+Stages 1-8 are one-sector villages played as a card quiz: four fixed cards, one that hit
+the village's sector and three that did not. A card is played one at a time; a wrong one only
+shows its impact, the right one clears the valley. Stages 9-15 are portfolio villages attacked
+like PvP with three cards from the hand, a success when one card hurts the village more than
+its market average. There are no stars: the first success pays CLEAR_REWARD[chapter] (two stars
+of the old rule); later ones pay nothing. Chapters are 0-2, as the app numbers them.
 """
 
-import random
+import math
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.game import destruction, play_cards, take_hand
 from app.core.auth import current_user_id
-from app.db.models import QuestProgress, QuestQuiz
+from app.db.models import QuestProgress
 from app.db.session import get_db
-from app.krics.taxonomy import GROUPS
-from app.schemas.economy import QuestAnswerView, QuestAttackView, QuestQuizView, QuestView, QuizCardView
+from app.schemas.economy import QuestAttackView, QuestPlayView, QuestView, QuizImpactView
 from app.schemas.game import AttackCardResultView
 from app.services.economy import add_cash, cash_balance
-from app.stress.bundle import Bundle, get_bundle
+from app.stress.bundle import Bundle, Card, get_bundle
 from app.stress.engine import Position
 
 router = APIRouter(prefix="/quests", tags=["quests"])
 
 QUESTS_PATH = Path(__file__).resolve().parents[2] / "data" / "quests.json"
-CLEAR_REWARD = {1: Decimal("90000"), 2: Decimal("150000"), 3: Decimal("300000")}  # first success, by chapter (2026-12-09)
-# The 15 cards that hit one sector only (2026-12-09); pf_credit_crunch is a sector card too but not in the quiz.
-QUIZ_CARDS = (
-    "oil_recession_2022", "china_commodity_crackdown_2021", "trump_ira_2024", "nk_summit_cancel_2018",
-    "us_232_autos_2018", "apple_car_2021", "deepseek_2025", "memory_winter_2024", "us_fdpr_2024",
-    "ex_dividend_2021", "sillajen_trial_2019", "hlb_trial_2019", "samsung_bio_audit_2018",
-    "china_hallyu_ban_2016", "china_game_rule_2023",
-)
-QUIZ_CHOICES = 4
-SECTOR_OF_GROUP = {group.name: group.parent_code for group in GROUPS}
+# First success, by chapter: two stars of the old 30,000 / 50,000 / 100,000 a star (2026-12-09).
+CLEAR_REWARD = {0: Decimal("60000"), 1: Decimal("100000"), 2: Decimal("200000")}
 
 
 class QuestHolding(BaseModel):
@@ -52,16 +44,27 @@ class QuestHolding(BaseModel):
 class QuestDef(BaseModel):
     code: str = Field(pattern=r"^[a-z0-9_]{1,80}$")
     title: str
-    chapter: int = Field(ge=1, le=len(CLEAR_REWARD))
+    chapter: int = Field(ge=0, le=len(CLEAR_REWARD) - 1)
     sector_code: str | None = None
     holdings: list[QuestHolding] = Field(min_length=1)
+    # Quiz valleys only: the four cards to choose from, and the one that hit the sector.
+    cards: list[str] | None = Field(default=None, min_length=4, max_length=4)
+    answer: str | None = None
+
+    @model_validator(mode="after")
+    def _quiz(self):
+        if (self.cards is None) != (self.answer is None):
+            raise ValueError(f"{self.code}: a quiz needs both cards and answer")
+        if self.cards is not None and (len(set(self.cards)) != 4 or self.answer not in self.cards):
+            raise ValueError(f"{self.code}: four different cards, the answer among them")
+        return self
 
 
 class AttackQuestInput(BaseModel):
     card_codes: list[str] = Field(min_length=3, max_length=3)
 
 
-class AnswerInput(BaseModel):
+class PlayInput(BaseModel):
     card_code: str = Field(min_length=1, max_length=80)
 
 
@@ -71,17 +74,14 @@ def quest_defs() -> dict[str, QuestDef]:
     return {quest.code: quest for quest in quests}
 
 
-def quiz_sectors(bundle: Bundle) -> dict[str, str]:
-    """Quiz card code -> the KRICS sector (level 1) it hit."""
-    return {code: SECTOR_OF_GROUP[bundle.card(code).sector_effects[0].sector] for code in QUIZ_CARDS}
+def _mode(quest: QuestDef) -> str:
+    return "quiz" if quest.answer else "battle"
 
 
-def _mode(quest: QuestDef, bundle: Bundle) -> str:
-    return "quiz" if quest.sector_code in quiz_sectors(bundle).values() else "battle"
-
-
-def _view(quest: QuestDef, bundle: Bundle, cleared: bool) -> QuestView:
-    return QuestView(**quest.model_dump(), mode=_mode(quest, bundle), reward=CLEAR_REWARD[quest.chapter], cleared=cleared)
+def _view(quest: QuestDef, cleared: bool) -> QuestView:
+    return QuestView(
+        **quest.model_dump(exclude={"answer"}), mode=_mode(quest), reward=CLEAR_REWARD[quest.chapter], cleared=cleared
+    )
 
 
 def _quest(code: str) -> QuestDef:
@@ -91,91 +91,71 @@ def _quest(code: str) -> QuestDef:
     return quest
 
 
+async def _cleared(db: AsyncSession, user_id: str, quest_code: str) -> bool:
+    found = await db.scalar(
+        select(QuestProgress.id).where(QuestProgress.owner_id == user_id, QuestProgress.quest_code == quest_code)
+    )
+    return found is not None
+
+
 async def _succeed(db: AsyncSession, user_id: str, quest: QuestDef) -> Decimal:
     """Record the success; the reward, paid on the first one only. The caller commits."""
-    progress = await db.scalar(
-        select(QuestProgress).where(QuestProgress.owner_id == user_id, QuestProgress.quest_code == quest.code)
-    )
-    if progress is not None:
+    if await _cleared(db, user_id, quest.code):
         return Decimal(0)
     db.add(QuestProgress(owner_id=user_id, quest_code=quest.code))  # unique per player and valley: never paid twice
     add_cash(db, user_id, CLEAR_REWARD[quest.chapter], "quest_reward", quest.code)
     return CLEAR_REWARD[quest.chapter]
 
 
-def _quiz_view(quest: QuestDef, quiz: QuestQuiz, bundle: Bundle) -> QuestQuizView:
-    return QuestQuizView(
-        quest_code=quest.code, cards=[QuizCardView(code=code, name=bundle.card(code).name) for code in quiz.card_codes]
-    )
+def sector_only_impact(bundle: Bundle, card: Card, quest: QuestDef) -> QuizImpactView:
+    """The card's own sector move (its sector_effects) on the village, leaving out the market it moved with.
+
+    A card that hit another sector does nothing here, which is what the quiz teaches.
+    """
+    effects = {effect.sector: effect.log_return for effect in card.sector_effects}
+    holdings = []
+    for item in quest.holdings:
+        model = bundle.stocks.get(item.symbol)
+        move = effects.get(model.sector, 0.0) if model else 0.0
+        impact = math.expm1(model.beta * move) if model else 0.0
+        holdings.append({"symbol": item.symbol, "name": item.name, "weight": item.weight, "impact_pct": round(impact, 8)})
+    total = sum(h["weight"] * h["impact_pct"] for h in holdings)
+    return QuizImpactView(weighted_return_pct=Decimal(str(round(total, 8))), holdings=holdings)
 
 
 @router.get("", response_model=list[QuestView])
-async def list_quests(
-    user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db), bundle: Bundle = Depends(get_bundle)
-):
-    """Every valley, how it is played, and whether this player has cleared it."""
+async def list_quests(user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
+    """Every valley, how it is played (a quiz carries its four cards), and whether this player cleared it."""
     cleared = set(await db.scalars(select(QuestProgress.quest_code).where(QuestProgress.owner_id == user_id)))
-    return [_view(quest, bundle, code in cleared) for code, quest in quest_defs().items()]
+    return [_view(quest, code in cleared) for code, quest in quest_defs().items()]
 
 
-@router.get("/{quest_code}/quiz", response_model=QuestQuizView)
-async def get_quiz(
+@router.post("/{quest_code}/play", response_model=QuestPlayView)
+async def play_quiz_card(
     quest_code: str,
+    payload: PlayInput,
     user_id: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
     bundle: Bundle = Depends(get_bundle),
 ):
-    """The four cards to choose from. Kept until answered right, so asking again does not redeal."""
+    """Play one of a quiz valley's four cards. Wrong: nothing is recorded, play another. Right: cleared."""
     quest = _quest(quest_code)
-    if _mode(quest, bundle) != "quiz":
+    if _mode(quest) != "quiz":
         raise HTTPException(status.HTTP_409_CONFLICT, "This valley is a battle, not a card quiz")
-    quiz = await db.get(QuestQuiz, (user_id, quest_code))
-    if quiz is None:
-        sectors = quiz_sectors(bundle)
-        answer = random.choice([code for code, sector in sectors.items() if sector == quest.sector_code])
-        others = random.sample([code for code, sector in sectors.items() if sector != quest.sector_code], QUIZ_CHOICES - 1)
-        cards = [answer, *others]
-        random.shuffle(cards)
-        quiz = QuestQuiz(owner_id=user_id, quest_code=quest_code, card_codes=cards, answer=answer)
-        db.add(quiz)
-        await db.commit()
-    return _quiz_view(quest, quiz, bundle)
-
-
-@router.post("/{quest_code}/quiz", response_model=QuestAnswerView)
-async def answer_quiz(
-    quest_code: str,
-    payload: AnswerInput,
-    user_id: str = Depends(current_user_id),
-    db: AsyncSession = Depends(get_db),
-    bundle: Bundle = Depends(get_bundle),
-):
-    """Pick a card. Wrong: try again with the same four. Right: the valley is cleared and the quiz is used up."""
-    quest = _quest(quest_code)
-    quiz = await db.scalar(
-        select(QuestQuiz).where(QuestQuiz.owner_id == user_id, QuestQuiz.quest_code == quest_code).with_for_update()
-    )
-    if quiz is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "No quiz dealt: GET the quiz first")
-    if payload.card_code not in quiz.card_codes:
-        raise HTTPException(422, "Pick one of the quiz's four cards")
-    correct = payload.card_code == quiz.answer
+    if payload.card_code not in quest.cards:
+        raise HTTPException(422, "Play one of the valley's four cards")
+    correct = payload.card_code == quest.answer
     reward = Decimal(0)
     if correct:
         reward = await _succeed(db, user_id, quest)
-        await db.delete(quiz)
         await db.commit()
-    return QuestAnswerView(
-        correct=correct, reward=reward, quest=_view(quest, bundle, correct or await _cleared(db, user_id, quest_code)),
+    card = bundle.card(payload.card_code)
+    return QuestPlayView(
+        card_code=card.code, card_name=card.name, correct=correct,
+        impact=sector_only_impact(bundle, card, quest), reward=reward,
+        quest=_view(quest, correct or await _cleared(db, user_id, quest_code)),
         cash_balance=await cash_balance(db, user_id),
     )
-
-
-async def _cleared(db: AsyncSession, user_id: str, quest_code: str) -> bool:
-    found = await db.scalar(
-        select(QuestProgress.id).where(QuestProgress.owner_id == user_id, QuestProgress.quest_code == quest_code)
-    )
-    return found is not None
 
 
 @router.post("/{quest_code}/attack", response_model=QuestAttackView)
@@ -188,7 +168,7 @@ async def attack_quest(
 ):
     """Attack a battle valley with three cards from my hand (uses the hand up, like a PvP attack)."""
     quest = _quest(quest_code)
-    if _mode(quest, bundle) != "battle":
+    if _mode(quest) != "battle":
         raise HTTPException(status.HTTP_409_CONFLICT, "This valley is a card quiz, not a battle")
     if len(set(payload.card_codes)) != 3:
         raise HTTPException(422, "Pick three different cards")
@@ -202,7 +182,7 @@ async def attack_quest(
 
     total = sum((result["weighted_return_pct"] for result in results), Decimal(0))
     return QuestAttackView(
-        quest=_view(quest, bundle, success or await _cleared(db, user_id, quest_code)),
+        quest=_view(quest, success or await _cleared(db, user_id, quest_code)),
         success=success,
         reward=reward,
         weighted_return_pct=total,
