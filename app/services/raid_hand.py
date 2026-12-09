@@ -7,9 +7,15 @@ spreads out instead, and is still random enough that the same village does not a
 - 1 focus card: one of FOCUS_CARDS aimed at the village's largest industry group (KRICS level 2,
   by market value), picked among those that would win a star there. When none is aimed there or
   none would win one: the general card that beats the market by most on this village.
-- 2 strong: random from the 10 general cards that beat the market by most on this village.
-- 2 weak: random from the 10 that beat it least.
-- 3 middle: random from the general cards in between.
+- 2 strong, from the 10 general cards that beat the market by most on this village: one that wins a
+  star there, and one more at random.
+- 3 weak, from the 10 that beat it least: two that win no star there, and one more at random.
+- 2 middle: random from the general cards in between.
+
+So a hand has 3 cards on the winning side (focus, sure win, strong) and 3 on the losing side (two sure
+losses, weak), the same rule for every village. When the top 10 hold no winner or the bottom 10 fewer than
+two losers, the best (or worst) of them stands in, so a defensive village keeps few winners and a
+fragile one keeps few losers.
 
 "Beating the market" is the attack's star rule: the village's weighted return under the card minus the
 card's market average, here without company noise (the game plays without it as well). General cards
@@ -36,10 +42,12 @@ FOCUS_CARDS = frozenset({
     "china_hallyu_ban_2016", "china_game_rule_2023",
 })
 BAND = 10  # strong and weak cards come from the top and bottom 10
-STRONG = 2
-WEAK = 2
-MIDDLE = 3
-HAND_SIZE = 1 + STRONG + WEAK + MIDDLE
+SURE_WINS = 1  # from the top 10, winning a star
+STRONG = 1  # from the rest of the top 10
+SURE_LOSSES = 2  # from the bottom 10, winning none
+WEAK = 1  # from the rest of the bottom 10
+MIDDLE = 2
+HAND_SIZE = 1 + SURE_WINS + STRONG + SURE_LOSSES + WEAK + MIDDLE
 
 _GROUP_BY_NAME = {group.name: group.code for group in GROUPS}
 
@@ -70,6 +78,12 @@ def beats_market_by(bundle: Bundle, card: Card, resolved: list[ResolvedPosition]
     return float(np.expm1(log_returns) @ weights) - math.expm1(card.market_moves["ALL"])
 
 
+def _sure(band: list[str], n: int, ok, rng: Random) -> list[str]:
+    """n random cards of the band that ok() accepts; short of them, the band's first cards stand in."""
+    picked = rng.sample([code for code in band if ok(code)], min(n, sum(map(ok, band))))
+    return picked + [code for code in band if code not in picked][: n - len(picked)]
+
+
 def deal_raid_hand(bundle: Bundle, positions: list[Position], rng: Random | None = None) -> list[str]:
     rng = rng or secrets.SystemRandom()
     resolved = resolve_positions(bundle, positions)
@@ -85,11 +99,16 @@ def deal_raid_hand(bundle: Bundle, positions: list[Position], rng: Random | None
         if card.code in FOCUS_CARDS and group is not None and aimed_group(card) == group and beat[card.code] < 0
     ]
     focus = rng.choice(aimed) if aimed else general.pop(0)
+    top, middle, bottom = general[:BAND], general[BAND:-BAND], general[-BAND:][::-1]  # bottom: worst first
+    wins = _sure(top, SURE_WINS, lambda code: beat[code] < 0, rng)
+    losses = _sure(bottom, SURE_LOSSES, lambda code: beat[code] >= 0, rng)
     hand = [
         focus,
-        *rng.sample(general[:BAND], STRONG),
-        *rng.sample(general[-BAND:], WEAK),
-        *rng.sample(general[BAND:-BAND], MIDDLE),
+        *wins,
+        *rng.sample([code for code in top if code not in wins], STRONG),
+        *losses,
+        *rng.sample([code for code in bottom if code not in losses], WEAK),
+        *rng.sample(middle, MIDDLE),
     ]
     rng.shuffle(hand)
     return hand

@@ -42,20 +42,26 @@ def test_raid_hand_for_a_semiconductor_village():
         focus = [code for code in hand if code in FOCUS_CARDS]
         assert len(focus) == 1 and focus[0] in aimed
         rest = [code for code in hand if code not in FOCUS_CARDS]
-        assert sum(code in general[:BAND] for code in rest) == 2
-        assert sum(code in general[-BAND:] for code in rest) == 2
-        assert sum(code in general[BAND:-BAND] for code in rest) == 3
+        top = [code for code in rest if code in general[:BAND]]
+        bottom = [code for code in rest if code in general[-BAND:]]
+        assert len(top) == 2 and any(beat[code] < 0 for code in top)  # one sure win among them
+        assert len(bottom) == 3 and sum(beat[code] >= 0 for code in bottom) >= 2  # two sure losses
+        assert sum(code in general[BAND:-BAND] for code in rest) == 2
         hands.add(frozenset(hand))
     assert len(hands) > 50  # random enough that a village does not keep showing the same cards
 
 
 def test_raid_hand_without_a_focus_card_takes_the_best_general_card():
-    general, _ = ranked(STAPLES)  # consumer staples: no sector card is aimed there
+    general, beat = ranked(STAPLES)  # consumer staples: no sector card is aimed there
+    winners = [code for code in general if beat[code] < 0]
     for seed in range(30):
         hand = deal_raid_hand(get_bundle(), STAPLES, Random(seed))
         assert not FOCUS_CARDS & set(hand) and general[0] in hand
         rest = set(hand) - {general[0]}
-        assert len(rest & set(general[1:BAND + 1])) == 2 and len(rest & set(general[-BAND:])) == 2
+        top = rest & set(general[1:BAND + 1])
+        assert len(top) == 2 and len(rest & set(general[-BAND:])) == 3
+        # a defensive village: the sure win is its next winner, or the best card when there is none
+        assert any(beat[code] < 0 for code in top) if len(winners) > 1 else general[1] in top
 
 
 @pytest.mark.anyio
