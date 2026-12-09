@@ -204,7 +204,7 @@ class VillageSummaryView(BaseModel):
     buildings: int
 
 
-# master is the app's 영웅: the top 10 players, not an amount.
+# master is the app's 영웅: the top 10 players at the diamond floor or above, not an amount of its own.
 Tier = Literal["bronze", "silver", "gold", "platinum", "diamond", "master"]
 TIER_ORDER = get_args(Tier)
 

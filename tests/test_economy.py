@@ -331,18 +331,20 @@ async def test_tier_avatar_needs_a_recorded_achievement_and_stays_unlocked(clien
         assert (await client.put(profile, headers=headers, json={"icon": icon})).json()["icon"] == icon
     assert (await client.put(profile, headers=headers, json={"icon": "tier_platinum"})).status_code == 403
 
-    await give_cash("collector", 20_000_000)
+    await give_cash("collector", 25_000_000)  # 30M: the diamond floor, and the richest
     promoted = (await client.get(tier, headers=headers)).json()
     assert (promoted["tier"], promoted["best_tier"]) == ("master", "master")
-    await give_cash("collector", -24_000_000)
+    await give_cash("collector", -29_000_000)
     demoted = (await client.get(tier, headers=headers)).json()
     assert (demoted["tier"], demoted["best_tier"]) == ("bronze", "master")
     assert (await client.put(profile, headers=headers, json={"icon": "tier_master"})).json()["icon"] == "tier_master"
     assert (await client.get("/api/v1/auth/me", headers=headers)).json()["icon"] == "tier_master"
 
 
-async def test_top_10_players_are_heroes(client):
+async def test_top_10_players_at_the_diamond_floor_are_heroes(client, monkeypatch):
     from tests.test_friends import add_players
+
+    monkeypatch.setattr(game_routes, "HERO_FLOOR", Decimal(8_000))
 
     names = [f"p{i:02d}" for i in range(12)]
     await add_players(*names)
@@ -353,7 +355,8 @@ async def test_top_10_players_are_heroes(client):
 
     top = (await client.get("/api/v1/tier/top", headers=ME)).json()
     assert top[:3] == [{"rank": 1, "nickname": "p00"}, {"rank": 2, "nickname": "p11"}, {"rank": 3, "nickname": "p10"}]
-    assert [row["nickname"] for row in top] == ["p00", *[f"p{i:02d}" for i in range(11, 2, -1)]]
-    assert (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p03"})).json()["tier"] == "master"
-    tenth_out = (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p02"})).json()
-    assert (tenth_out["tier"], tenth_out["next_tier"], tenth_out["next_tier_at"]) == ("bronze", "silver", "2000000")
+    # p06 (7,000) and below are in the top 10 but under the floor: only six heroes.
+    assert [row["nickname"] for row in top] == ["p00", *[f"p{i:02d}" for i in range(11, 6, -1)]]
+    assert (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p07"})).json()["tier"] == "master"
+    under_floor = (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p06"})).json()
+    assert (under_floor["tier"], under_floor["next_tier"], under_floor["next_tier_at"]) == ("bronze", "silver", "2000000")

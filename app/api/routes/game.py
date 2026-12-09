@@ -70,9 +70,11 @@ TIERS = [
     ("platinum", Decimal(10_000_000)),
     ("diamond", Decimal(30_000_000)),
 ]
-# The top tier (영웅 in the app) is not a threshold: it is the top HERO_COUNT players by total assets (2026-12-08).
+# The top tier (영웅 in the app) is the top HERO_COUNT players by total assets (2026-12-08), counting only those
+# at the diamond floor or above (2026-12-09): with too few rich players there are fewer than 10 heroes.
 HERO = "master"
 HERO_COUNT = 10
+HERO_FLOOR = TIERS[-1][1]
 
 
 def _portfolio_view(portfolio: Portfolio) -> PortfolioView:
@@ -280,6 +282,11 @@ async def _ranking(db: AsyncSession, request: Request) -> list[tuple[str, Decima
     return sorted(totals.items(), key=lambda item: (-item[1], item[0]))
 
 
+async def _heroes(db: AsyncSession, request: Request) -> list[str]:
+    """Nicknames of the heroes, rank order: the top HERO_COUNT players who reach HERO_FLOOR."""
+    return [nickname for nickname, total in (await _ranking(db, request))[:HERO_COUNT] if total >= HERO_FLOOR]
+
+
 async def _record_best_tier(db: AsyncSession, user_id: str, tier: str) -> str:
     rank = TIER_ORDER.index(tier)
     if rank > 0:
@@ -298,7 +305,7 @@ async def _record_best_tier(db: AsyncSession, user_id: str, tier: str) -> str:
 
 @router.get("/tier/me", response_model=TierView, tags=["tier"])
 async def my_tier(request: Request, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
-    """Tier from total assets (cash plus the village at live prices); the top 10 players are heroes."""
+    """Tier from total assets (cash plus the village at live prices); the top 10 players at diamond or above are heroes."""
     portfolio = await _saved_portfolio(db, user_id)
     village = Decimal(0)
     if portfolio is not None:
@@ -306,8 +313,7 @@ async def my_tier(request: Request, user_id: str = Depends(current_user_id), db:
     cash = await cash_balance(db, user_id)
     total = cash + village
     ladder = [{"tier": name, "floor": floor} for name, floor in TIERS] + [{"tier": HERO, "floor": None}]
-    heroes = [nickname for nickname, _ in (await _ranking(db, request))[:HERO_COUNT]]
-    if user_id in heroes:
+    if user_id in await _heroes(db, request):
         current, following = HERO, (None, None)
     else:
         reached = max(index for index, (_, floor) in enumerate(TIERS) if total >= floor)
@@ -322,11 +328,9 @@ async def my_tier(request: Request, user_id: str = Depends(current_user_id), db:
 
 @router.get("/tier/top", response_model=list[RankView], tags=["tier"])
 async def top_players(request: Request, _: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
-    """The heroes: the top 10 players on the whole server by total assets, rank and nickname only."""
-    return [
-        RankView(rank=rank, nickname=nickname)
-        for rank, (nickname, _) in enumerate((await _ranking(db, request))[:HERO_COUNT], start=1)
-    ]
+    """The heroes: the top 10 players on the whole server by total assets who reach the diamond floor, so it may hold
+    fewer than 10. Rank and nickname only."""
+    return [RankView(rank=rank, nickname=nickname) for rank, nickname in enumerate(await _heroes(db, request), start=1)]
 
 
 @router.get("/cards", response_model=list[CardView], tags=["cards"])
