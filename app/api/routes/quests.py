@@ -1,4 +1,4 @@
-"""Learning mode: 15 NPC valleys in three chapters (app/data/quests.json, copied from the app's STAGES).
+"""Learning mode: 14 NPC valleys in three chapters (app/data/quests.json, copied from the app's STAGES).
 
 A valley is attacked like PvP: three cards from the hand, a star per card that hurts the
 village more than the card's market average. Stars above the player's best on that valley

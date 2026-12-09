@@ -340,23 +340,5 @@
         "weight": 0.1
       }
     ]
-  },
-  {
-    "code": "stage_15",
-    "title": "마지막 성",
-    "chapter": 3,
-    "sector_code": null,
-    "holdings": [
-      {
-        "symbol": "069500",
-        "name": "KODEX 200",
-        "weight": 0.7
-      },
-      {
-        "symbol": "005930",
-        "name": "삼성전자",
-        "weight": 0.3
-      }
-    ]
   }
 ]

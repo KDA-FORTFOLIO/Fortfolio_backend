@@ -19,7 +19,8 @@ class CashEntry(Base):
     # Signed: + money in, - money out.
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 8))
     # tutorial_grant, tutorial_buy, tutorial_reward, tutorial_sell, buy, sell, attack_fee, attack_reward,
-    # attack_loss, forced_sell (shares sold to pay an attack loss), quest_reward, seed_grant (dummy players, app/seed_dummies.py)
+    # attack_loss, forced_sell (shares sold to pay an attack loss), quest_reward, seed_grant (dummy players, app/seed_dummies.py),
+    # etf_refund (ETFs taken out of the game, migration 0014)
     reason: Mapped[str] = mapped_column(String(32), index=True)
     # What caused it: an order id, attack id, quest code or card code.
     ref: Mapped[str | None] = mapped_column(String(80), nullable=True)

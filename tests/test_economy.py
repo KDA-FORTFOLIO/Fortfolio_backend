@@ -128,7 +128,7 @@ def test_average_price_and_realized_profit():
 
 async def test_quest_stars_pay_by_chapter_once_per_star(client, monkeypatch):
     quests = (await client.get("/api/v1/quests", headers=ME)).json()
-    assert [sum(q["chapter"] == k for q in quests) for k in (1, 2, 3)] == [5, 6, 4]  # the app's 15 valleys
+    assert [sum(q["chapter"] == k for q in quests) for k in (1, 2, 3)] == [5, 6, 3]  # the app's 14 valleys (stage_15 dropped with ETFs)
     assert {q["chapter"]: Decimal(q["star_reward"]) for q in quests} == {1: 30_000, 2: 50_000, 3: 100_000}
     assert all(q["stars"] == 0 and q["holdings"] for q in quests)
 
@@ -148,7 +148,7 @@ async def test_quest_stars_pay_by_chapter_once_per_star(client, monkeypatch):
     assert (one["stars"], Decimal(one["reward"]), one["quest"]["stars"]) == (1, 0, 2)
     three = await attack("stage_1", 3)  # only the third star pays
     assert (Decimal(three["reward"]), three["quest"]["stars"]) == (30_000, 3)
-    boss = await attack("stage_15", 1)  # chapter 3
+    boss = await attack("stage_14", 1)  # chapter 3
     assert Decimal(boss["reward"]) == 100_000
     assert await cash(client) == 60_000 + 30_000 + 100_000
     assert {q["code"]: q["stars"] for q in (await client.get("/api/v1/quests", headers=ME)).json()}["stage_1"] == 3
