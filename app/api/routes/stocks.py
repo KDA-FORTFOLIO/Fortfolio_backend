@@ -183,7 +183,8 @@ async def stock_info(
     db: AsyncSession = Depends(get_db),
 ):
     """One stock's page: yearly financials from DART annual reports (2014-), Kiwoom's PER·PBR·ROE and 250-day range,
-    and the largest stocks of the same KRICS group to compare with."""
+    and the largest stocks of the same KRICS group to compare with. When a newer annual report may be out, the
+    server first asks DART for it (one call, stored; see app/services/financials.py)."""
     held = select(func.count()).where(PortfolioHolding.symbol == symbol).scalar_subquery()
     row = (await db.execute(select(Stock, held).where(Stock.symbol == symbol))).first()
     if row is None:
@@ -202,17 +203,20 @@ async def stock_info(
         select(Stock).where(Stock.group_code == stock.group_code, Stock.symbol != symbol)
         .order_by(Stock.market_cap.desc().nulls_last(), Stock.name).limit(PEER_COUNT)
     )
-    peers = []
-    for other in others:
-        years = financials.financial_years(other.symbol)
-        peers.append(PeerView(symbol=other.symbol, name=other.name, market_cap=other.market_cap,
-                              latest=_year_view(years[-1]) if years else None))
+    others = list(others)
+    peer_years = await financials.stored_years(db, [o.symbol for o in others])  # no DART call for peers
+    peers = [
+        PeerView(symbol=o.symbol, name=o.name, market_cap=o.market_cap,
+                 latest=_year_view(peer_years[o.symbol][-1]) if peer_years[o.symbol] else None)
+        for o in others
+    ]
+    years = await financials.financial_years(db, symbol, getattr(request.app.state, "dart", None))
 
     return StockInfoView(
         symbol=stock.symbol, name=stock.name, market=stock.market,
         sector_code=stock.sector_code, sector_name=stock.sector.name, group_code=stock.group_code, group_name=stock.group.name,
         market_cap=stock.market_cap, market_cap_as_of=stock.market_cap_as_of, holders=holders,
-        financials_source=financials.source(),
-        financials=[_year_view(year) for year in financials.financial_years(symbol)],
+        financials_source=financials.SOURCE,
+        financials=[_year_view(year) for year in years],
         indicators=indicators, peers=peers,
     )

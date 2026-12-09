@@ -309,7 +309,7 @@ export async function enter(nickname, pin) {
 {
   "symbol": "440110", "name": "파두", "group_name": "반도체 및 디스플레이", "holders": 3, "…": "…",
   "unit": "백만원",
-  "financials_source": "DART OpenAPI fnlttMultiAcnt (reprt_code 11011)",
+  "financials_source": "DART OpenAPI 주요계정 (사업보고서, 연간)",
   "financials": [
     { "year": 2025, "statement": "연결", "revenue": 92419, "operating_income": -65470, "pretax_income": -75672,
       "net_income": -76218, "current_assets": 96118, "assets": 122427, "current_liabilities": 90068,
@@ -323,7 +323,7 @@ export async function enter(nickname, pin) {
 }
 ```
 
-- **`financials`**: DART 사업보고서(연간) 주요 계정이에요. 오래된 해부터 와요(2014~2025). 금액 단위는 **백만원**이에요(억원은 ÷100). 연결 재무제표가 있으면 연결, 없으면 별도예요(`statement`).
+- **`financials`**: DART 사업보고서(연간) 주요 계정이에요. 오래된 해부터 와요(2014년부터). 새 사업보고서가 나오면(보통 3월) 서버가 DART에서 받아 와서 해가 늘어나요. 그래서 처음 여는 사람은 1~2초 더 기다릴 수 있어요. 금액 단위는 **백만원**이에요(억원은 ÷100). 연결 재무제표가 있으면 연결, 없으면 별도예요(`statement`).
   - 비율은 %예요. `debt_ratio`(부채 ÷ 자본)는 자본이 0 이하면 `null`, `operating_margin`·`net_margin`은 매출이 없으면 `null`이에요.
   - ETF와 DART에 사업보고서가 없는 종목은 빈 목록이에요. 분기 실적, 매출원가·판관비, 현금흐름은 아직 없어요.
 - **`indicators`**: 키움 주식기본정보(ka10001) 값이에요. 서버가 종목마다 10분 동안 기억해요. 적자면 `per`가 `null`이에요. 키움이 응답하지 않거나 서버에 키가 없으면 `indicators` 전체가 `null`이고, 나머지는 그대로 와요.

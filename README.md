@@ -67,6 +67,7 @@ Players call `POST /api/v1/auth/enter` with a nickname and a 4-digit PIN: a new 
 | `DATABASE_SSL` | `true` for Supabase |
 | `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW` | Database connections the server keeps open and may add under load (default 5 + 10). Supabase's session pooler refuses clients past its Pool Size (15 by default), so raise that first (Supabase > Database > Settings) |
 | `CORS_ORIGINS` | JSON array of allowed web origins (default includes the Vite dev server, `http://localhost:5173`) |
+| `DART_API_KEY` | OpenDART key (opendart.fss.or.kr). Stock pages fetch newer annual reports with it; empty: only the bundled `app/data/financials.json` (2014-2025) |
 | `VAPID_PRIVATE_KEY` | Web Push key for attack notifications; make one with `python -m app.services.push`. Empty: nothing is sent. Changing it invalidates every device's subscription |
 | `VAPID_SUBJECT` | Contact URL the push services see (`https:` or `mailto:`); defaults to the Render server address |
 | `STRESS_BUNDLE_PATH` | Optional override for the analysis bundle (defaults to `app/data/stress_bundle.json`) |
@@ -76,7 +77,7 @@ Players call `POST /api/v1/auth/enter` with a nickname and a 4-digit PIN: a new 
 `render.yaml` defines one Docker web service. On start the container runs `alembic upgrade head`, then `python -m app.krics load`, then uvicorn. The load upserts the stock master from `app/data` (no `--prune`, so nothing is deleted; market caps are left alone), so a merged CSV change reaches the shared database on the next deploy, and so does a merged migration: review migrations carefully and back up with `pg_dump` before destructive ones.
 
 1. Supabase: copy the **Session pooler** connection string (Dashboard > Connect). The transaction pooler (port 6543) is not compatible with asyncpg's prepared statements.
-2. Render: New > Blueprint, pick this repository, and enter `DATABASE_URL`, `CORS_ORIGINS` (include the frontend's address), `KIWOOM_APP_KEY` and `KIWOOM_SECRET_KEY` when prompted. Pushing to `main` redeploys.
+2. Render: New > Blueprint, pick this repository, and enter `DATABASE_URL`, `CORS_ORIGINS` (include the frontend's address), `KIWOOM_APP_KEY`, `KIWOOM_SECRET_KEY` and `DART_API_KEY` when prompted. Pushing to `main` redeploys.
 3. The free instance sleeps after 15 idle minutes; the first request afterwards takes about a minute.
 4. Capacity (load test 2026-12-08, 0.1 CPU and a 0.1 s database round trip like the free plan): screens stay near 1 s up to about 10 people using the app at once, take 2–6 s at 25–50, and time out at 100. CPU is the first limit, the 15 database connections the second: with enough CPU, 40 connections cut the typical screen at 100 users from 6.3 s to 1.3 s. Sign-in hashes the PIN for about 0.5 s of CPU, so 200 sign-ins at once take about 100 s (they wait in line two at a time instead of failing).
 

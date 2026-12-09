@@ -10,8 +10,8 @@
 - **시세·차트:** 키움 실전 키로 동작해요. `GET /prices`는 공용 캐시를 거치고, 실시간 웹소켓 시세는 `KIWOOM_REALTIME`으로 켜요(기본 꺼짐). `GET /charts/{symbol}?interval=minute|day`는 1분봉(30초 캐시)과 일봉(10분 캐시)을 줘요(ka10080/ka10081).
 - **종목 마스터:** 코스피·코스닥 2,572종목에 KRICS 대분류 9개와 중분류 24개가 매핑돼 있어요. 로컬 DB와 Supabase 둘 다요. 시가총액은 서버가 하루 한 번 키움 ka10099(상장주식수 × 전일 종가)에서 받아 와요(`app/services/market_cap.py`, 1시간마다 확인해서 오늘(KST) 아직 안 받았으면 받아요).
 - **프론트 연동 문서:** `docs/FRONTEND_GUIDE.md`
-- **종목 정보(2026-12-09, 브랜치 Taejeong):** `GET /stocks/{symbol}/info`. DART 연간 주요 계정(`app/data/financials.json`, 2,529종목 2014~2025, `analysis/scripts/build_financials.py`로 만듦), 키움 ka10001 PER·PBR·ROE·250일 최고/최저(10분 캐시), 같은 중분류 시가총액 상위 5종목 비교(`FRONTEND_GUIDE.md` 5-4).
-  - [ ] 분기 실적(DART `reprt_code` 11013·11012·11014), 매출원가·판관비·현금흐름(DART 단일회사 전체 재무제표), 수급(키움 ka10059)은 아직이에요. 사업보고서가 새로 나오면(매년 3월) 파일을 다시 만들어요.
+- **종목 정보(2026-12-09, 브랜치 Taejeong):** `GET /stocks/{symbol}/info`. DART 연간 주요 계정. 2014~2025년은 `app/data/financials.json`(2,529종목, `analysis/scripts/build_financials.py`로 만듦)에서 오고, 그 뒤로는 누가 종목을 열 때 서버가 DART API(fnlttSinglAcnt)로 새 사업보고서를 받아 DB(`financial_years`, 마이그레이션 0013)에 저장해요. 3월부터 작년 보고서가 없으면 5월까지 하루 한 번, 그 뒤로 일주일에 한 번 다시 물어요(`app/services/financials.py`). Render에 `DART_API_KEY`가 있어야 해요. 없으면 파일만 보여요, 키움 ka10001 PER·PBR·ROE·250일 최고/최저(10분 캐시), 같은 중분류 시가총액 상위 5종목 비교(`FRONTEND_GUIDE.md` 5-4).
+  - [ ] 분기 실적(DART `reprt_code` 11013·11012·11014), 매출원가·판관비·현금흐름(DART 단일회사 전체 재무제표), 수급(키움 ka10059)은 아직이에요.
 - **티어 문장:** 서버가 확인한 최고 티어를 저장해요. 달성한 티어 문장은 강등 뒤에도 프로필에 설정할 수 있어요(`FRONTEND_GUIDE.md` 13장, 마이그레이션 0012).
 
 ## 1. 바로 할 것 (작음)

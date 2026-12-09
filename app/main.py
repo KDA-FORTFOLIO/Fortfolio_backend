@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import api_router
 from app.core.config import settings
 from app.db.session import engine
+from app.integrations.dart.client import DartClient
 from app.prices import build_price_service
 from app.services import market_cap
 from app.stress.bundle import get_bundle
@@ -18,6 +19,8 @@ async def lifespan(app: FastAPI):
     get_bundle()
     # Without Kiwoom keys the API still runs; /prices answers 503.
     app.state.prices = build_price_service()
+    # Without a DART key stock pages show only the bundled financials file.
+    app.state.dart = DartClient(settings.dart_key) if settings.dart_key else None
     refresher = None
     if app.state.prices is not None:
         app.state.prices.start()
@@ -27,6 +30,8 @@ async def lifespan(app: FastAPI):
         refresher.cancel()
     if app.state.prices is not None:
         await app.state.prices.aclose()
+    if app.state.dart is not None:
+        await app.state.dart.aclose()
     await engine.dispose()
 
 
