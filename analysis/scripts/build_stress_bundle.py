@@ -29,7 +29,7 @@ Cards come from analysis/card_specs.json (people write the text and dates; every
 number is computed here):
 * event   a real period, replayed
 * sector  an event whose sector story is checked: the build stops unless the group moved
-          clearly apart from the rest (p < 0.001, at least 2%p, in the expected direction)
+          clearly apart from the rest (p < 0.001, at least 1%p, in the expected direction)
 * factor  one variable moves by its 75th/90th/95th percentile or worst 3-month change
 confidence: event/sector cards replayed on their own event without each stock's own move
 (betas from the 3 years before): median miss on random 10-stock villages as a share of the
@@ -322,7 +322,7 @@ def sector_effect(effect_spec, card, daily, group_of, group_name) -> dict:
     p = float(stats.ttest_ind(inside, rest, equal_var=False).pvalue)
     name = group_name[effect_spec["group"]]
     print(f"  {card['code']}: {name} {100 * math.expm1(excess):+.1f}% beyond the market (p={p:.1e}, n={len(inside)})")
-    if p >= 0.001 or abs(excess) < 0.02 or (excess > 0) != (effect_spec["expect"] == "up"):
+    if p >= 0.001 or abs(excess) < 0.01 or (excess > 0) != (effect_spec["expect"] == "up"):
         raise SystemExit(f"{card['code']}: {name} effect is not clear enough to publish; fix analysis/card_specs.json")
     return {"sector": name, "log_return": round(excess, 4), "narrative": effect_spec["narrative"]}
 

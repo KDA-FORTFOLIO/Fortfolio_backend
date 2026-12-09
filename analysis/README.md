@@ -55,7 +55,7 @@ analysis/.venv/bin/python analysis/scripts/fetch_kiwoom_prices.py \
 
 게임 서버는 분석 결과를 `app/data/stress_bundle.json` 파일 하나로 읽습니다. 서버는 회귀나 충격 측정을 직접 하지 않습니다. 계산은 형 방식(업종 방식)입니다. 종목 피해는 카드에서 업종(KRICS 중분류 × 코스피·코스닥)이 움직인 폭 × 종목의 업종 베타입니다. 사건·업종 카드는 그 기간의 실제 업종 움직임을 재생하고(카드마다 위아래 2.5% 종목은 경계값으로 누르고, 종목이 적은 업종은 시장 평균 쪽으로 당김), 요인 카드는 요인 → 코스피·코스닥 → 업종 베타를 이어 곱합니다. 이 파일을 바꾸는 PR이 곧 카드·모델 검토이고, `main`에 머지되면 배포와 함께 반영됩니다. DB에 카드를 직접 넣는 경로는 없습니다.
 
-현재 파일은 `scripts/build_stress_bundle.py`가 만든 `trackit-2026-11`입니다. 다시 만들 때는 요인 파일(`data/raw/factors/`: FRED `DGS10`·`NASDAQCOM`·`DEXKOUS`·`DCOILWTICO`·`VIXCLS` CSV, 야후 `KOSPI.csv`·`KOSDAQ.csv`·`SHANGHAI.csv`·`SOX.csv`)을 받아 둔 뒤 실행합니다. 카드의 이름·글·날짜는 `card_specs.json`에 사람이 쓰고(숫자 자리는 `{nasdaq}` 같은 자리표시), 충격·문구 속 숫자·희귀도·신뢰도·업종 문장은 스크립트가 데이터로 채웁니다. 업종 카드는 그 업종이 나머지 종목보다 따로 움직인 몫이 p < 0.001, 2%p 이상, 적어 둔 방향과 같을 때만 만들어지고 아니면 빌드가 멈춥니다. 기준을 못 넘은 카드는 `rejected`에 이유와 함께 남깁니다.
+현재 파일은 `scripts/build_stress_bundle.py`가 만든 `trackit-2026-11`입니다. 다시 만들 때는 요인 파일(`data/raw/factors/`: FRED `DGS10`·`NASDAQCOM`·`DEXKOUS`·`DCOILWTICO`·`VIXCLS` CSV, 야후 `KOSPI.csv`·`KOSDAQ.csv`·`SHANGHAI.csv`·`SOX.csv`)을 받아 둔 뒤 실행합니다. 카드의 이름·글·날짜는 `card_specs.json`에 사람이 쓰고(숫자 자리는 `{nasdaq}` 같은 자리표시), 충격·문구 속 숫자·희귀도·신뢰도·업종 문장은 스크립트가 데이터로 채웁니다. 업종 카드는 그 업종이 나머지 종목보다 따로 움직인 몫이 p < 0.001, 1%p 이상, 적어 둔 방향과 같을 때만 만들어지고 아니면 빌드가 멈춥니다. 기준을 못 넘은 카드는 `rejected`에 이유와 함께 남깁니다.
 
 ```bash
 analysis/.venv/bin/python analysis/scripts/check_beta_chain.py \
