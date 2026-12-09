@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import JSON, DateTime, Integer, Numeric, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -49,7 +49,7 @@ class Order(Base):
 
 
 class QuestProgress(Base):
-    """A player's best result on a quest (a learning-mode valley). Definitions live in app/data/quests.json."""
+    """A learning-mode valley the player has cleared (one row = cleared). Definitions live in app/data/quests.json."""
 
     __tablename__ = "quest_progress"
     __table_args__ = (UniqueConstraint("owner_id", "quest_code"),)
@@ -57,7 +57,47 @@ class QuestProgress(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     owner_id: Mapped[str] = mapped_column(String(128), index=True)
     quest_code: Mapped[str] = mapped_column(String(80))
-    # Best stars so far (0-3); rewards are paid only for stars above it.
-    stars: Mapped[int] = mapped_column(Integer, default=0)
-    # When the best stars were reached.
+    # First success.
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class QuestQuiz(Base):
+    """The four cards dealt for a valley's card quiz, kept until answered right so asking again does not redeal."""
+
+    __tablename__ = "quest_quizzes"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    quest_code: Mapped[str] = mapped_column(String(80), primary_key=True)
+    card_codes: Mapped[list[str]] = mapped_column(JSON)
+    answer: Mapped[str] = mapped_column(String(80))
+    dealt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SubquestBox(Base):
+    """A sub-quest stage's box, opened: one share of a random stock in the stage's price band.
+
+    One row per player and stage; stages are in app/services/subquests.py.
+    """
+
+    __tablename__ = "subquest_boxes"
+    __table_args__ = (UniqueConstraint("owner_id", "stage"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    stage: Mapped[int] = mapped_column(Integer)
+    tier: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(100))
+    # Live price when opened; also the share's buy price in the village.
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SubquestTask(Base):
+    """A sub-quest task a player has done; once done it stays done. Codes like "2.shop1" (app/services/subquests.py)."""
+
+    __tablename__ = "subquest_tasks"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), primary_key=True)
+    done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

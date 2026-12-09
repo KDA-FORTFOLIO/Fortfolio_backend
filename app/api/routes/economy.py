@@ -9,6 +9,7 @@ from app.db.models import CashEntry, Order, Stock
 from app.db.session import get_db
 from app.prices import PriceService, get_price_service
 from app.schemas.economy import CashView, OrderInput, OrderResultView, OrderView
+from app.services import subquests
 from app.services.economy import add_cash, add_shares, cash_balance, lock_village, remove_shares, spend, trade_costs
 
 router = APIRouter()
@@ -56,6 +57,7 @@ async def place_order(
         # The buy fee is a cost, not part of the average buy price.
         await spend(db, user_id, amount + fee, "buy", str(order.id))
         add_shares(village, stock.symbol, stock.name, quantity, quote.price)
+        await subquests.record_buy(db, prices, user_id, stock)
     else:
         order.realized_pnl = remove_shares(village, stock.symbol, quantity, quote.price) - fee - tax
         add_cash(db, user_id, amount - fee - tax, "sell", str(order.id))

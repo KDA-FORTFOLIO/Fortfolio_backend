@@ -126,38 +126,75 @@ def test_average_price_and_realized_profit():
     assert village.holdings == []
 
 
-async def test_quest_stars_pay_by_chapter_once_per_star(client, monkeypatch):
-    quests = (await client.get("/api/v1/quests", headers=ME)).json()
-    assert [sum(q["chapter"] == k for q in quests) for k in (1, 2, 3)] == [5, 6, 3]  # the app's 14 valleys (stage_15 dropped with ETFs)
-    assert {q["chapter"]: Decimal(q["star_reward"]) for q in quests} == {1: 30_000, 2: 50_000, 3: 100_000}
-    assert all(q["stars"] == 0 and q["holdings"] for q in quests)
+def test_quiz_cards_each_hit_one_known_sector():
+    from app.api.routes.quests import QUIZ_CARDS, quest_defs, quiz_sectors
 
+    sectors = quiz_sectors(get_bundle())
+    assert len(sectors) == len(QUIZ_CARDS) == 15 and None not in sectors.values()
+    assert all(get_bundle().card(code).kind == "sector" for code in QUIZ_CARDS)
+    quiz = {q.code for q in quest_defs().values() if q.sector_code in sectors.values()}
+    # 소비재 has no card, and boss villages are no one sector: those three stay battles.
+    assert set(quest_defs()) - quiz == {"stage_5", "stage_6", "stage_11"}
+
+
+async def test_card_quiz_until_right_pays_the_first_success(client):
+    from app.api.routes.quests import quiz_sectors
+
+    quests = (await client.get("/api/v1/quests", headers=ME)).json()
+    assert [sum(q["chapter"] == k for q in quests) for k in (1, 2, 3)] == [5, 6, 3]  # the app's 14 valleys
+    assert {q["chapter"]: Decimal(q["reward"]) for q in quests} == {1: 90_000, 2: 150_000, 3: 300_000}
+    assert {q["code"] for q in quests if q["mode"] == "battle"} == {"stage_5", "stage_6", "stage_11"}
+    assert not any(q["cleared"] for q in quests)
+
+    sectors = quiz_sectors(get_bundle())
+    assert (await client.post("/api/v1/quests/stage_1/quiz", json={"card_code": "deepseek_2025"}, headers=ME)).status_code == 409  # not dealt
+    quiz = (await client.get("/api/v1/quests/stage_1/quiz", headers=ME)).json()  # 반도체 골짜기, 정보기술
+    cards = [card["code"] for card in quiz["cards"]]
+    assert len(set(cards)) == 4 and [sectors[c] for c in cards].count("50") == 1
+    assert [c["code"] for c in (await client.get("/api/v1/quests/stage_1/quiz", headers=ME)).json()["cards"]] == cards  # no redeal
+
+    answer = next(c for c in cards if sectors[c] == "50")
+    for wrong in (c for c in cards if c != answer):
+        result = (await client.post("/api/v1/quests/stage_1/quiz", json={"card_code": wrong}, headers=ME)).json()
+        assert (result["correct"], Decimal(result["reward"]), result["quest"]["cleared"]) == (False, 0, False)
+    right = (await client.post("/api/v1/quests/stage_1/quiz", json={"card_code": answer}, headers=ME)).json()
+    assert (right["correct"], Decimal(right["reward"]), right["quest"]["cleared"]) == (True, 90_000, True)
+    assert await cash(client) == 90_000
+
+    again = (await client.get("/api/v1/quests/stage_1/quiz", headers=ME)).json()  # replay: a new quiz, no reward
+    answer = next(c["code"] for c in again["cards"] if sectors[c["code"]] == "50")
+    replay = (await client.post("/api/v1/quests/stage_1/quiz", json={"card_code": answer}, headers=ME)).json()
+    assert (replay["correct"], Decimal(replay["reward"])) == (True, 0)
+    assert await cash(client) == 90_000
+
+    assert (await client.get("/api/v1/quests/nope/quiz", headers=ME)).status_code == 404
+    assert (await client.get("/api/v1/quests/stage_5/quiz", headers=ME)).status_code == 409  # a battle valley
+    await client.get("/api/v1/quests/stage_2/quiz", headers=ME)
+    assert (await client.post("/api/v1/quests/stage_2/quiz", json={"card_code": "pandemic"}, headers=ME)).status_code == 422
+
+
+async def test_battle_valley_succeeds_on_one_card_and_pays_once(client, monkeypatch):
     async def attack(code, card_market_beats):
-        """Play stage `code`; the first `card_market_beats` cards hurt the village more than their market."""
+        """Play `code`; the first `card_market_beats` cards hurt the village more than their market."""
         played = iter([-1.0] * card_market_beats + [0.5] * (3 - card_market_beats))
         monkeypatch.setattr(game_routes, "play_card", lambda *_: {"noise_scale": 1.0, "weighted_return_pct": next(played), "equal_weight_return_pct": 0.0, "impact_details": []})
         await give_hand("me", *THREE)
-        response = await client.post(f"/api/v1/quests/{code}/attack", json={"card_codes": THREE}, headers=ME)
-        assert response.status_code == 200, response.text
-        return response.json()
+        return await client.post(f"/api/v1/quests/{code}/attack", json={"card_codes": THREE}, headers=ME)
 
-    two = await attack("stage_1", 2)
-    assert (two["stars"], Decimal(two["reward"]), two["quest"]["stars"]) == (2, 60_000, 2)
-    assert [r["star"] for r in two["card_results"]] == [True, True, False]
-    one = await attack("stage_1", 1)  # worse than the best: nothing
-    assert (one["stars"], Decimal(one["reward"]), one["quest"]["stars"]) == (1, 0, 2)
-    three = await attack("stage_1", 3)  # only the third star pays
-    assert (Decimal(three["reward"]), three["quest"]["stars"]) == (30_000, 3)
-    boss = await attack("stage_14", 1)  # chapter 3
-    assert Decimal(boss["reward"]) == 100_000
-    assert await cash(client) == 60_000 + 30_000 + 100_000
-    assert {q["code"]: q["stars"] for q in (await client.get("/api/v1/quests", headers=ME)).json()}["stage_1"] == 3
+    failed = (await attack("stage_5", 0)).json()
+    assert (failed["success"], Decimal(failed["reward"]), failed["quest"]["cleared"]) == (False, 0, False)
+    won = (await attack("stage_5", 1)).json()
+    assert (won["success"], Decimal(won["reward"]), won["quest"]["cleared"]) == (True, 90_000, True)
+    assert Decimal((await attack("stage_5", 3)).json()["reward"]) == 0
+    assert Decimal((await attack("stage_11", 2)).json()["reward"]) == 150_000
+    assert await cash(client) == 240_000
 
-    assert (await client.post("/api/v1/quests/stage_1/attack", json={"card_codes": THREE}, headers=ME)).status_code == 409  # hand used up
+    assert (await client.post("/api/v1/quests/stage_5/attack", json={"card_codes": THREE}, headers=ME)).status_code == 409  # hand used up
+    assert (await attack("stage_1", 1)).status_code == 409  # a quiz valley
     await give_hand("me", *THREE)
     assert (await client.post("/api/v1/quests/nope/attack", json={"card_codes": THREE}, headers=ME)).status_code == 404
     same = ["pandemic", "pandemic", "brexit_vote"]
-    assert (await client.post("/api/v1/quests/stage_1/attack", json={"card_codes": same}, headers=ME)).status_code == 422
+    assert (await client.post("/api/v1/quests/stage_5/attack", json={"card_codes": same}, headers=ME)).status_code == 422
 
 
 async def test_every_valley_village_is_modeled(client):

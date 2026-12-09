@@ -76,6 +76,7 @@ async def test_market_cap_refresh_and_search(client):
     assert await market_cap.is_stale(db)
     assert await market_cap.refresh(kiwoom, db) == 3  # SK하이닉스 is missing from the lists
     assert not await market_cap.is_stale(db)
+    assert (await db.get(Stock, "005380")).last_price == 250000
     await kiwoom.aclose()
     await sessions.aclose()
 

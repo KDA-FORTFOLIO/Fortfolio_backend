@@ -40,6 +40,8 @@ class Stock(Base):
     # Listed shares x previous close, in won; refreshed daily from Kiwoom ka10099.
     market_cap: Mapped[Decimal | None] = mapped_column(Numeric(24, 0), nullable=True, index=True)
     market_cap_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Previous close from the same refresh; sub-quest boxes pick their stock by it.
+    last_price: Mapped[Decimal | None] = mapped_column(Numeric(24, 0), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
     sector: Mapped[KricsSector] = relationship(foreign_keys=[sector_code], lazy="joined")

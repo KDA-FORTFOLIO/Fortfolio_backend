@@ -23,16 +23,19 @@ CHECK_EVERY_SECONDS = 3600
 
 
 async def refresh(client: KiwoomClient, db: AsyncSession) -> int:
-    """Write today's market cap onto every stock in the master; returns how many were updated."""
-    caps: dict[str, Decimal] = {}
+    """Write today's market cap and previous close onto every stock in the master; returns how many were updated."""
+    caps: dict[str, tuple[Decimal, Decimal]] = {}
     for market in MARKET_CODES:
         for row in await client.market_list(market):
             shares, price = to_decimal(row.get("listCount")), to_decimal(row.get("lastPrice"))
             if row.get("code") and shares and price:
-                caps[row["code"]] = shares * price
+                caps[row["code"]] = shares * price, price
     known = set(await db.scalars(select(Stock.symbol)))
     now = datetime.now(timezone.utc)
-    rows = [{"symbol": s, "market_cap": cap, "market_cap_as_of": now} for s, cap in caps.items() if s in known]
+    rows = [
+        {"symbol": s, "market_cap": cap, "last_price": price, "market_cap_as_of": now}
+        for s, (cap, price) in caps.items() if s in known
+    ]
     if rows:
         await db.execute(update(Stock), rows)
         await db.commit()
