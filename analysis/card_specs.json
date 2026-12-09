@@ -1665,38 +1665,6 @@
       ]
     },
     {
-      "code": "battery_bubble_2023",
-      "name": "2차전지 쇼크",
-      "kind": "sector",
-      "event_type": "acute",
-      "rarity_factor": "kospi",
-      "summary": "개인 투자자 쏠림 → 대장주 하루 급등락 → 2차전지 매도",
-      "event": "2차전지 대장주 에코프로가 하루 사이 급등했다가 급락함",
-      "commentary": "2차전지 종목에 개인 투자자 돈이 몰리면서 주가가 실적보다 훨씬 앞서 올랐습니다. 대장주가 하루 사이 급등락하자 '너무 올랐다'는 불안이 퍼졌고, 차익을 챙기려는 매도와 공매도가 겹쳤습니다. 실적보다 기대가 앞서 간 테마는 한 번 꺾이면 빨리 빠집니다.",
-      "baseline": {
-        "label": "2023년 7월 말 2차전지 급등락",
-        "start": "2023-07-25",
-        "end": "2023-08-09"
-      },
-      "causal_chain": [
-        {
-          "cause": "과열 불안 → 차익 매도·공매도",
-          "effect": "{sector}"
-        },
-        {
-          "cause": "같은 기간 시장 흐름",
-          "effect": "코스피 {kospi}, 나스닥 {nasdaq}, 한국고유 {kr}"
-        }
-      ],
-      "sector_effects": [
-        {
-          "group": "3020",
-          "expect": "down",
-          "narrative": "과열됐던 배터리·소재 종목이 줄줄이 따로 더 빠졌습니다."
-        }
-      ]
-    },
-    {
       "code": "trump_ira_2024",
       "name": "트럼프 당선·IRA 폐지 우려",
       "kind": "sector",
@@ -1853,6 +1821,38 @@
           "group": "5030",
           "expect": "down",
           "narrative": "AI용 메모리와 장비를 파는 반도체 업종이 따로 더 빠졌습니다."
+        }
+      ]
+    },
+    {
+      "code": "memory_winter_2024",
+      "name": "모건스탠리 '겨울이 온다' 보고서",
+      "kind": "sector",
+      "event_type": "acute",
+      "rarity_factor": "kospi",
+      "summary": "메모리 고점론 보고서 → 외국인 메모리 매도 → 반도체 하락",
+      "event": "모건스탠리가 '메모리 호황이 끝나고 공급이 넘치는 겨울이 온다'는 보고서를 내고 SK하이닉스 목표 주가를 크게 낮춤",
+      "commentary": "메모리 반도체는 경기를 많이 타서 좋을 때와 나쁠 때가 번갈아 옵니다. 세계적인 증권사가 호황이 끝나고 공급이 넘칠 거라고 경고하자 외국인 투자자들이 메모리 종목을 팔았습니다. 업황을 타는 업종은 '고점'이라는 말에 먼저 반응합니다.",
+      "baseline": {
+        "label": "2024년 9월 메모리 고점론 보고서",
+        "start": "2024-09-12",
+        "end": "2024-09-20"
+      },
+      "causal_chain": [
+        {
+          "cause": "메모리 고점론 → 외국인 반도체 매도",
+          "effect": "{sector}"
+        },
+        {
+          "cause": "같은 기간 시장 흐름",
+          "effect": "나스닥 {nasdaq}, 원/달러 {usdkrw}, 한국고유 {kr}"
+        }
+      ],
+      "sector_effects": [
+        {
+          "group": "5030",
+          "expect": "down",
+          "narrative": "메모리 비중이 큰 반도체 업종이 따로 더 빠졌습니다."
         }
       ]
     },
