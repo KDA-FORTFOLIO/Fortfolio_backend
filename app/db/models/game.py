@@ -134,6 +134,8 @@ class CardHand(Base):
 
     owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     card_codes: Mapped[list[str]] = mapped_column(JSON)
+    # The village this hand was dealt for (GET /hand/me?target=); None for a plain random hand.
+    target_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     dealt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 

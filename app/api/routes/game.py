@@ -34,6 +34,7 @@ from app.schemas.game import (
     VillageSummaryView,
 )
 from app.services import push, tutorial
+from app.services.raid_hand import deal_raid_hand
 from app.services.economy import (
     FEE_RATE, SELL_TAX_RATE, add_cash, cash_balance, cash_reasons, lock_village, remove_shares, spend, trade_costs,
 )
@@ -53,8 +54,8 @@ STAR_REWARD = Decimal("0.01")
 STAR_LOSS_DIVISOR = 300  # a star costs 1/300 (1/3 %); divided last so the won amount is exact
 DAILY_REWARD_STARS = 30  # 30 % a day
 DAILY_LOSS_STARS = 30  # 10 % a day
-# shortcut: uniform draw from the published cards; the team is still deciding how to pick the 8
-# (cards that hit the target village hard and cards that miss it).
+# A raid hand (GET /hand/me?target=) is dealt for the target village: app/services/raid_hand.py.
+# Without a target (quests, tutorial, duels) the 8 are a uniform draw from the published cards.
 HAND_SIZE = 8
 # How long a village stays reserved for one attacker who neither attacks nor releases it (a closed app).
 RAID_RESERVATION_TTL = timedelta(minutes=5)
@@ -340,19 +341,29 @@ async def list_cards(bundle: Bundle = Depends(get_bundle)):
 
 @router.get("/hand/me", response_model=list[CardView], tags=["cards"])
 async def my_hand(
+    target: str | None = Query(None, description="Owner of the village I'm about to raid: deal the hand for it"),
     user_id: str = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
     bundle: Bundle = Depends(get_bundle),
 ):
-    """The cards I may play in my next attack. Kept until an attack uses one, so asking again shows the same cards."""
+    """The cards I may play in my next attack. Kept until an attack uses one, so asking again shows the same cards.
+
+    With target, the 8 are dealt for that village (app/services/raid_hand.py) and only attack it. Asking with
+    another target, or with none, deals again.
+    """
     await _lock_raid_attacker(db, user_id)
     hand = await db.get(CardHand, user_id)
-    if hand is None or any(bundle.card(code) is None for code in hand.card_codes):  # none yet, or the bundle changed
-        codes = deal_cards(bundle)
+    if (
+        hand is None
+        or hand.target_id != target  # dealt for another village, or a plain hand asked for a raid
+        or any(bundle.card(code) is None for code in hand.card_codes)  # the bundle changed
+    ):
+        codes = deal_cards(bundle) if target is None else await _raid_cards(db, bundle, user_id, target)
         if hand is None:
-            db.add(CardHand(owner_id=user_id, card_codes=codes))
+            db.add(CardHand(owner_id=user_id, card_codes=codes, target_id=target))
         else:
             hand.card_codes = codes
+            hand.target_id = target
         try:
             await db.commit()
         except IntegrityError:  # two first requests at once: the other one dealt, show that hand
@@ -393,6 +404,19 @@ async def stress_test(
 
 def deal_cards(bundle: Bundle) -> list[str]:
     return secrets.SystemRandom().sample([card.code for card in bundle.cards], min(HAND_SIZE, len(bundle.cards)))
+
+
+async def _raid_cards(db: AsyncSession, bundle: Bundle, user_id: str, target: str) -> list[str]:
+    """A hand dealt for the target's saved village, weighted like the attack's (market value of the holdings)."""
+    if target == user_id:
+        raise HTTPException(status_code=422, detail="You cannot attack your own village")
+    village = await _saved_portfolio(db, target)
+    if village is None or not village.holdings:
+        raise HTTPException(status_code=404, detail="Target's saved village was not found")
+    total = sum((holding.market_value for holding in village.holdings), Decimal("0"))
+    if total <= 0:
+        return deal_cards(bundle)
+    return deal_raid_hand(bundle, _positions(village.holdings, total))
 
 
 def new_attack(
@@ -689,6 +713,10 @@ async def create_attack(
         raise HTTPException(status_code=422, detail="You cannot attack your own village")
     await _lock_raid_attacker(db, attacker_id)
     hand, cards = await take_hand(db, bundle, attacker_id, payload.card_codes)
+    if hand.target_id is not None and hand.target_id != payload.defender_id:
+        raise HTTPException(
+            status_code=409, detail="This hand was dealt for another village; get it from GET /hand/me?target="
+        )
     if await _saved_portfolio(db, payload.defender_id) is None:
         raise HTTPException(status_code=404, detail="Target's saved village was not found")
 

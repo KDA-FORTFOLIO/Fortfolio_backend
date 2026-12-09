@@ -155,7 +155,7 @@ export async function enter(nickname, pin) {
 | `sector` | 16 | 한 업종만 시장보다 따로 크게 움직인 사건. 그 몫은 `sector_effects`에 설명으로 와요(피해 계산에는 이미 들어 있어요) | `pf_credit_crunch`, `oil_recession_2022`, `china_commodity_crackdown_2021`, `trump_ira_2024`, `nk_summit_cancel_2018`, `us_232_autos_2018`, `apple_car_2021`, `deepseek_2025`, `memory_winter_2024`, `us_fdpr_2024`, `ex_dividend_2021`, `sillajen_trial_2019`, `hlb_trial_2019`, `samsung_bio_audit_2018`, `china_hallyu_ban_2016`, `china_game_rule_2023` |
 | `factor` | 0 | 한 변수가 석 달 동안 크게 움직이는 가상 상황, 강도 4단계. 신뢰도가 낮아 지금은 내보내지 않아요 | |
 
-**새 업종 카드 15장(2026-12-09)은 아직 카드 그림이 없어요.** 서버는 손패 8장을 61장 모두에서 나눠 주지만, 앱은 그림이 있는 카드만 보여 줘요(`app.js`의 `filter(previewCard)`). 그래서 그림을 넣기 전에는 손패에 이 카드가 와도 안 보이고, 보이는 카드가 3장보다 적으면 퀘스트 마을에 못 가요(드물어요). 카드마다 `docs/attack-cards/proposals/p3d/cards-data.js`에 한 줄, `art/{code}.jpg` 그림, 연출(`attack-fx/index.js`의 `CODE_FX`)을 넣으면 서버를 고치지 않아도 바로 나와요. 피해 계산은 다른 사건 카드와 같아요(종목 베타 × 그 칸의 실제 움직임).
+**새 업종 카드 15장(2026-12-09)은 PvP 손패의 '특화 카드'예요(10번 4).** 상대 마을에서 비중이 가장 큰 업종을 노린 카드가 1장 와요. 앱은 그림이 있는 카드만 보여 줘요(`app.js`의 `filter(previewCard)`). 카드마다 `docs/attack-cards/proposals/p3d/cards-data.js`에 한 줄, `art/{code}.jpg` 그림, 연출(`attack-fx/index.js`의 `CODE_FX`)을 넣으면 서버를 고치지 않아도 바로 나와요. 피해 계산은 다른 사건 카드와 같아요(종목 베타 × 그 칸의 실제 움직임).
 
 필드:
 
@@ -451,7 +451,9 @@ export async function enter(nickname, pin) {
 1. **상대 목록:** `GET /api/v1/villages` → 건물이 있는 다른 마을 최대 20개(무작위): `[{ "owner_id": "개미왕", "buildings": 3 }]`. 새로고침하면 다른 20명이 나와요.
 2. **닉네임 검색:** `GET /api/v1/villages?q=개미` → 닉네임에 `q`가 들어간 마을 최대 20개예요. 정확히 같은 닉네임, 짧은 닉네임이 먼저 와요. 모양은 1번과 같아요. `q`는 1~16자이고, 빈 문자열은 `422`라서 검색어가 비면 1번을 부르세요. 건물이 없는 플레이어와 나 자신은 나오지 않아요.
 3. **상대 마을 보기:** `GET /api/v1/villages/{owner_id}` → `GET /portfolio/me`와 같은 모양이에요. 종목·섹터·실시간 가치를 보여줘요.
-4. **카드 패:** `GET /api/v1/hand/me` → 서버가 나눠 준 카드 8장이에요. 모양은 `GET /cards`의 카드와 같아요. 공격하기 전까지는 다시 불러도 같은 8장이에요(다시 뽑기 없음). 지금은 무작위이고, 상대 마을을 잘 때리는 카드·못 때리는 카드를 섞어 주는 방식은 팀이 정하는 중이에요.
+4. **카드 패:** `GET /api/v1/hand/me?target={owner_id}` → 그 마을 기준으로 나눠 준 카드 8장이에요(2026-12-10). 모양은 `GET /cards`의 카드와 같아요. 같은 상대로 다시 부르면 공격하기 전까지 같은 8장이에요(다시 뽑기 없음). 다른 상대나 `target` 없이 부르면 새로 나눠요. 이 패로는 그 마을만 공격할 수 있어요(다른 마을이면 `409`). 내 마을이면 `422`, 마을이 없으면 `404`예요.
+   - 8장 구성: **특화 1장**(마을에서 평가액 비중이 가장 큰 업종(KRICS 24개 업종)을 노린 업종 카드 중 그 마을에서 별이 나는 카드에서 무작위, 없으면 아래 46장 중 1위) + **강 2장**(업종 카드 15장을 뺀 46장을 '마을 하락 − 카드의 시장 평균'으로 줄 세운 상위 10장에서 무작위) + **약 2장**(하위 10장에서 무작위) + **중간 3장**(나머지에서 무작위). 순서는 섞여 있어요. 규칙은 `app/services/raid_hand.py`.
+   - 퀘스트·튜토리얼은 지금처럼 `target` 없이 불러요(무작위 8장).
 5. **공격:** `POST /api/v1/attacks` (4-1). 패에서 3장을 내요. 별·출정비·수익·손해가 와요.
 6. **받은 공격 기록:** `GET /api/v1/attacks/received` → 최신순 50건. 하나를 열 때는 `GET /api/v1/attacks/{id}`.
 
