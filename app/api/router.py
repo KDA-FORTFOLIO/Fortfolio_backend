@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.routes.auth import profile_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.duels import router as duels_router
 from app.api.routes.economy import router as economy_router
 from app.api.routes.friends import router as friends_router
 from app.api.routes.health import router as health_router
@@ -19,6 +20,7 @@ api_router.include_router(health_router, prefix="/health", tags=["health"])
 api_router.include_router(auth_router)
 api_router.include_router(profile_router)
 api_router.include_router(friends_router)
+api_router.include_router(duels_router)
 api_router.include_router(game_router)
 api_router.include_router(push_router)
 api_router.include_router(prices_router)
