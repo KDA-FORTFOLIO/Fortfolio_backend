@@ -1,5 +1,5 @@
-"""1:1 duels (2026-12-09). Anyone may challenge anyone. Each player is dealt 8 cards and plays 3, one card a
-turn, taking turns on the other's village: challenger, opponent, challenger, ... (2026-12-10). Each card is a
+"""1:1 duels (2026-12-09). Anyone may challenge anyone. Each player is dealt 8 cards for the other's village
+(like a raid hand, app/services/raid_hand.py) and plays 3, one card a turn, taking turns on the other's village: challenger, opponent, challenger, ... (2026-12-10). Each card is a
 one-card PvP attack (star rewards and losses, daily caps); the attack fee is paid once a round, on a player's
 first card, so a round costs what one 3-card attack does. More stars wins. A tie asks both "play again?" and replays (same order, new cards) only
 when both say yes. There is no time limit: a player can forfeit instead. The app polls GET /duels/{id}.
@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.routes.game import (
-    ATTACK_CARDS, HAND_SIZE, _attack_view, _card_or_404, _card_view, _saved_portfolio, deal_cards, notify,
+    ATTACK_CARDS, HAND_SIZE, _attack_view, _card_or_404, _card_view, _saved_portfolio, deal_for_village, notify,
     settle_attack,
 )
 from app.core.auth import current_user_id
@@ -157,9 +157,10 @@ async def _has_village(db: AsyncSession, owner_id: str) -> bool:
     return portfolio is not None and bool(portfolio.holdings)
 
 
-def _deal(duel: Duel, bundle: Bundle) -> None:
-    duel.challenger_cards = deal_cards(bundle)
-    duel.opponent_cards = deal_cards(bundle)
+async def _deal(db: AsyncSession, duel: Duel, bundle: Bundle) -> None:
+    """Each player's 8 are dealt for the other's village, like a raid hand (app/services/raid_hand.py)."""
+    duel.challenger_cards = deal_for_village(bundle, await _saved_portfolio(db, duel.opponent_id))
+    duel.opponent_cards = deal_for_village(bundle, await _saved_portfolio(db, duel.challenger_id))
     duel.status = "playing"
 
 
@@ -237,7 +238,7 @@ async def accept(
     duel = await _my_duel(db, duel_id, user_id, state="pending")
     if user_id != duel.opponent_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No duel request to you")
-    _deal(duel, bundle)
+    await _deal(db, duel, bundle)
     await db.commit()
     await notify(
         db, background, duel.challenger_id,
@@ -311,7 +312,7 @@ async def rematch(
     elif duel.challenger_rematch and duel.opponent_rematch:
         duel.round += 1
         duel.challenger_rematch = duel.opponent_rematch = None
-        _deal(duel, bundle)
+        await _deal(db, duel, bundle)
     await db.commit()
     return await _view(db, bundle, duel, user_id)
 

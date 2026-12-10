@@ -54,8 +54,8 @@ STAR_REWARD = Decimal("0.01")
 STAR_LOSS_DIVISOR = 300  # a star costs 1/300 (1/3 %); divided last so the won amount is exact
 DAILY_REWARD_STARS = 30  # 30 % a day
 DAILY_LOSS_STARS = 30  # 10 % a day
-# A raid hand (GET /hand/me?target=) is dealt for the target village: app/services/raid_hand.py.
-# Without a target (quests, tutorial, duels) the 8 are a uniform draw from the published cards.
+# A raid hand (GET /hand/me?target=) and a duel hand are dealt for the village they attack: app/services/raid_hand.py.
+# Without a target (quests, tutorial) the 8 are a uniform draw from the published cards.
 HAND_SIZE = 8
 # How long a village stays reserved for one attacker who neither attacks nor releases it (a closed app).
 RAID_RESERVATION_TTL = timedelta(minutes=5)
@@ -413,7 +413,12 @@ async def _raid_cards(db: AsyncSession, bundle: Bundle, user_id: str, target: st
     village = await _saved_portfolio(db, target)
     if village is None or not village.holdings:
         raise HTTPException(status_code=404, detail="Target's saved village was not found")
-    total = sum((holding.market_value for holding in village.holdings), Decimal("0"))
+    return deal_for_village(bundle, village)
+
+
+def deal_for_village(bundle: Bundle, village: Portfolio | None) -> list[str]:
+    """8 cards dealt for this village (raids and duels); a plain random hand when it has no value to rank by."""
+    total = sum((holding.market_value for holding in village.holdings), Decimal("0")) if village else Decimal("0")
     if total <= 0:
         return deal_cards(bundle)
     return deal_raid_hand(bundle, _positions(village.holdings, total))

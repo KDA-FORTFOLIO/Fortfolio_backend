@@ -202,3 +202,15 @@ async def test_accept_notifies_the_challenger(client, sent):
     [(device, message)] = sent
     assert device["endpoint"] == SUBSCRIPTION["endpoint"]
     assert message == {"title": "대전 요청을 수락했어요", "body": "whale님이 대전을 수락했어요. 먼저 공격하세요", "duel_id": duel["id"]}
+
+
+async def test_each_hand_is_dealt_for_the_other_village(client):
+    await add_players("ant", "whale")
+    await seed_village("ant")
+    await seed_village("whale", [("005930", "삼성전자", 10, 70000), ("000660", "SK하이닉스", 2, 200000)])
+    duel = await start(client)
+    # ant raids whale's semiconductor village: one semiconductor focus card, like GET /hand/me?target=whale
+    codes = {card["code"] for card in duel["my_cards"]}
+    assert len(codes) == 8 and len(codes & {"deepseek_2025", "memory_winter_2024", "us_fdpr_2024"}) == 1
+    whale = (await client.get(f"{URL}/{duel['id']}", headers=as_("whale"))).json()
+    assert len({card["code"] for card in whale["my_cards"]}) == 8
