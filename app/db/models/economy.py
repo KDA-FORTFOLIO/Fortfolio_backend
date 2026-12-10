@@ -82,7 +82,9 @@ class SubquestBox(Base):
 
 
 class SubquestTask(Base):
-    """A sub-quest task a player has done; once done it stays done. Codes like "2.shop1" (app/services/subquests.py)."""
+    """A sub-quest task a player has done; once done it stays done. Codes like "2.shop1" (app/services/subquests.py),
+    and "2.stage_3" for a valley cleared while on stage 2. done_at before the stage began does not count.
+    """
 
     __tablename__ = "subquest_tasks"
 

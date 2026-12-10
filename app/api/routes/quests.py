@@ -100,6 +100,9 @@ async def _cleared(db: AsyncSession, user_id: str, quest_code: str) -> bool:
 
 async def _succeed(db: AsyncSession, user_id: str, quest: QuestDef) -> Decimal:
     """Record the success; the reward, paid on the first one only. The caller commits."""
+    from app.services import subquests  # imported here: it imports quest_defs from this module
+
+    await subquests.record_clear(db, user_id, quest.code)  # a repeat counts for the sub-quest too
     if await _cleared(db, user_id, quest.code):
         return Decimal(0)
     db.add(QuestProgress(owner_id=user_id, quest_code=quest.code))  # unique per player and valley: never paid twice

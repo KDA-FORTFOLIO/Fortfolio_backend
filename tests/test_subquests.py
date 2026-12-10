@@ -2,7 +2,9 @@ from decimal import Decimal
 
 import pytest
 
-from app.db.models import KricsSector, Stock, SubquestTask
+from app.api.routes.quests import quest_defs
+from app.db.models import Attack, KricsSector, QuestProgress, Stock
+from app.db.models.game import utc_now
 from app.db.session import get_db
 from app.integrations.kiwoom.client import KiwoomClient
 from app.main import app
@@ -51,7 +53,15 @@ async def market(client):
 
 async def done_tasks(owner_id: str, *stages: int) -> None:
     db, sessions = await _db()
-    db.add_all([SubquestTask(owner_id=owner_id, code=subquests.task_code(s, t.key)) for s in stages for t in subquests.TASKS[s]])
+    await subquests._mark(db, owner_id, {subquests.task_code(s, t.key) for s in stages for t in subquests.TASKS[s]})
+    await db.commit()
+    await sessions.aclose()
+
+
+async def attacked(owner_id: str, stars: int) -> None:
+    db, sessions = await _db()
+    db.add(Attack(attacker_id=owner_id, defender_id="you", portfolio_synced_at=utc_now(), base_value=1,
+                  weighted_return_pct=0, equal_weight_return_pct=0, stars=stars))
     await db.commit()
     await sessions.aclose()
 
@@ -99,12 +109,8 @@ async def test_buying_marks_shop_tasks_and_the_village_counts_after(client, mark
     assert bought.status_code == 201
 
     done = {(s["stage"], t["key"]) for s in (await client.get("/api/v1/subquests", headers=ME)).json() for t in s["tasks"] if t["done"]}
-    # Kiwoom: 1조 이상, PER 10.5, ROE 12, 시총 1위 in its group. DART (app/data/financials.json): 3년 영업이익 흑자,
-    # 부채비율 ≤100, 유동비율 ≥150. Village: 총자산 ~1,000만, and the test market has one sector, so the 도감 is full.
-    assert done == {
-        (1, "shop1"), (1, "shop2"), (2, "shop2"), (3, "shop1"), (3, "shop2"), (4, "shop1"), (4, "shop2"), (6, "shop1"),
-        (2, "village"), (3, "village"), (6, "village"),
-    }
+    # Kiwoom: 1조 이상, PER 10.5. The purchase also meets later stages' rules, but only the current stage counts.
+    assert done == {(1, "shop1"), (1, "shop2")}
 
     assert (await client.post("/api/v1/orders", json={"symbol": "000660", "side": "buy", "quantity": 1}, headers=ME)).status_code == 201
     stage_1 = (await client.get("/api/v1/subquests", headers=ME)).json()[0]
@@ -114,21 +120,59 @@ async def test_buying_marks_shop_tasks_and_the_village_counts_after(client, mark
 
 async def test_open_cleared_boxes_once(client, market):
     assert (await client.post("/api/v1/subquests/1/open", headers=ME)).status_code == 409  # not cleared
-    await done_tasks("me", 1, 2, 3)
+    await done_tasks("me", 1, 2)
     assert (await client.post("/api/v1/subquests/7/open", headers=ME)).status_code == 404
-    assert (await client.post("/api/v1/subquests/2/open", headers=ME)).json()["box"]["symbol"] == "035720"  # any order
+    assert (await client.post("/api/v1/subquests/2/open", headers=ME)).status_code == 409  # stage 1 comes first
 
     opened = (await client.post("/api/v1/subquests/1/open", headers=ME)).json()
     assert opened["cleared"] and opened["box"]["symbol"] == "000660"  # 현대차 is out of the band live
     assert Decimal(opened["box"]["price"]) == 20_500
     assert (await client.post("/api/v1/subquests/1/open", headers=ME)).status_code == 409  # once
+    # stage 2's marks were from before it began
+    assert (await client.post("/api/v1/subquests/2/open", headers=ME)).status_code == 409
+    await done_tasks("me", 2)  # done again, now
+    assert (await client.post("/api/v1/subquests/2/open", headers=ME)).json()["box"]["symbol"] == "035720"
 
     village = (await client.get("/api/v1/villages/me", headers=ME)).json()
     assert {(h["symbol"], Decimal(h["quantity"]), Decimal(h["price"])) for h in village["holdings"]} == {("000660", 1, 20_500), ("035720", 1, 41_000)}
 
+    await done_tasks("me", 3)
     assert (await client.post("/api/v1/subquests/3/open", headers=ME)).json()["box"]["symbol"] == "005930"
     await done_tasks("me", 4)
     assert (await client.post("/api/v1/subquests/4/open", headers=ME)).status_code == 503  # no platinum stock
+
+
+async def test_a_new_stage_counts_only_what_is_done_after_it_begins(client, market):
+    valleys = subquests._chapter(0)
+    db, sessions = await _db()
+    add_cash(db, "me", Decimal(10_000_000), "seed_grant")
+    db.add_all([QuestProgress(owner_id="me", quest_code=code) for code in valleys])
+    await db.commit()
+    await sessions.aclose()
+    buy = {"symbol": "005930", "side": "buy", "quantity": 1}
+    await attacked("me", 2)
+    assert (await client.post("/api/v1/orders", json=buy, headers=ME)).status_code == 201
+    await done_tasks("me", 1)  # stage 1's shop marks are already there from the purchase
+
+    async def stage_2() -> set[str]:
+        rows = (await client.get("/api/v1/subquests", headers=ME)).json()
+        return {t["key"] for t in rows[1]["tasks"] if t["done"]}
+
+    async def replay(code: str) -> None:
+        played = await client.post(f"/api/v1/quests/{code}/play", json={"card_code": quest_defs()[code].answer}, headers=ME)
+        assert played.json()["correct"] and Decimal(played.json()["reward"]) == 0  # already cleared: no second reward
+
+    assert (await client.post("/api/v1/subquests/1/open", headers=ME)).status_code == 200
+    # The valleys, the 2-star attack and the 시총 1위 purchase were before stage 2. Total assets count as they are.
+    assert await stage_2() == {"village"}
+
+    for code in valleys[:-1]:
+        await replay(code)
+    assert await stage_2() == {"village"}
+    await replay(valleys[-1])
+    await attacked("me", 2)
+    assert (await client.post("/api/v1/orders", json=buy, headers=ME)).status_code == 201
+    assert await stage_2() == {"adventure", "battle", "shop2", "village"}
 
 
 async def test_hero_box_has_no_ceiling(client, market):

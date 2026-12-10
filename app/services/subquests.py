@@ -8,13 +8,18 @@ Tasks are 모험 (learning-mode valleys cleared), 전투 (PvP attacks), 상점 �
 stays done (subquest_tasks), so losing assets or selling later does not undo it. A "사기" task is
 judged when the stock is bought, from the figures the stock page shows then (Kiwoom PER·PBR·ROE,
 DART annual accounts); the rest are judged from the player's record and village when progress is read.
-Tasks count whatever stage the player is on, and a cleared stage's box opens in any order.
+
+Only the current stage (the first without an opened box) counts (2026-12-10): clearing valleys, attacking,
+buying and selling count from when the player got to it, so nothing done earlier completes it on arrival.
+A valley cleared before has to be cleared again. What the village holds and total assets are judged as
+they are now.
 """
 
 import logging
 import random
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 import httpx
@@ -24,7 +29,9 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.quests import quest_defs
-from app.db.models import Attack, KricsSector, Order, Portfolio, PortfolioHolding, QuestProgress, Stock, SubquestTask
+from app.db.models import (
+    Attack, KricsSector, Order, Portfolio, PortfolioHolding, QuestProgress, Stock, SubquestBox, SubquestTask,
+)
 from app.integrations.kiwoom.client import KiwoomError, Quote
 from app.prices import PriceService
 from app.services import tutorial
@@ -62,13 +69,13 @@ class Bought:
 class Record:
     """The player as the other tasks see them."""
 
-    cleared_quests: set[str]
-    attack_stars: list[int]  # PvP attacks made, oldest first
+    cleared_quests: set[str]  # since the current stage began, repeats included
+    attack_stars: list[int]  # PvP attacks made since then, oldest first
     symbols: set[str]  # stocks in the village
     sectors: set[str]  # their KRICS sectors
     all_sectors: set[str]
     total_assets: Decimal
-    sold_at_profit: bool
+    sold_at_profit: bool  # since the current stage began
 
 
 @dataclass(frozen=True)
@@ -204,7 +211,19 @@ async def _mark(db: AsyncSession, owner_id: str, codes: set[str]) -> None:
         return
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     statement = insert(SubquestTask).values([{"owner_id": owner_id, "code": code} for code in codes])
-    await db.execute(statement.on_conflict_do_nothing(index_elements=[SubquestTask.owner_id, SubquestTask.code]))
+    # A row from before the stage began does not count, so doing it again moves it to now.
+    await db.execute(statement.on_conflict_do_update(
+        index_elements=[SubquestTask.owner_id, SubquestTask.code], set_={"done_at": statement.excluded.done_at}
+    ))
+
+
+async def _stage_now(db: AsyncSession, owner_id: str) -> tuple[set[int], int | None, datetime | None]:
+    """Opened stages, the current one (None once all are opened) and when it began (None: from the start)."""
+    rows = await db.execute(select(SubquestBox.stage, SubquestBox.opened_at).where(SubquestBox.owner_id == owner_id))
+    opened = dict(rows.all())
+    stage = next((s for s in STAGES if s not in opened), None)
+    since = max((at for s, at in opened.items() if stage is None or s < stage), default=None)
+    return set(opened), stage, since
 
 
 async def _bought(db: AsyncSession, prices: PriceService | None, stock: Stock) -> Bought:
@@ -233,23 +252,38 @@ async def _bought(db: AsyncSession, prices: PriceService | None, stock: Stock) -
 
 
 async def record_buy(db: AsyncSession, prices: PriceService | None, owner_id: str, stock: Stock) -> None:
-    """Mark the "사기" tasks this purchase meets. Call inside the order's transaction."""
+    """Mark the current stage's "사기" tasks this purchase meets. Call inside the order's transaction."""
+    _, stage, _ = await _stage_now(db, owner_id)
+    if stage is None:
+        return
     bought = await _bought(db, prices, stock)
-    await _mark(db, owner_id, {
-        task_code(stage, task.key) for stage, tasks in TASKS.items() for task in tasks if task.on_buy and task.check(bought)
-    })
+    await _mark(db, owner_id, {task_code(stage, task.key) for task in TASKS[stage] if task.on_buy and task.check(bought)})
 
 
-async def _record(db: AsyncSession, owner_id: str, total_assets: Decimal) -> Record:
+async def record_clear(db: AsyncSession, owner_id: str, quest_code: str) -> None:
+    """Note a valley cleared now, again or not, for the current stage. Call inside the clear's transaction."""
+    _, stage, _ = await _stage_now(db, owner_id)
+    if stage is not None:
+        await _mark(db, owner_id, {task_code(stage, quest_code)})
+
+
+async def _record(
+    db: AsyncSession, owner_id: str, total_assets: Decimal, since: datetime | None, cleared_again: set[str]
+) -> Record:
+    def after(column):
+        return () if since is None else (column >= since,)
+
     held = (
         select(PortfolioHolding.symbol).join(Portfolio)
         .where(Portfolio.owner_id == owner_id, PortfolioHolding.quantity > 0, PortfolioHolding.symbol != tutorial.STOCK_SYMBOL)
     )
     symbols = set(await db.scalars(held))
     return Record(
-        cleared_quests=set(await db.scalars(select(QuestProgress.quest_code).where(QuestProgress.owner_id == owner_id))),
+        cleared_quests=cleared_again | set(await db.scalars(
+            select(QuestProgress.quest_code).where(QuestProgress.owner_id == owner_id, *after(QuestProgress.completed_at))
+        )),
         attack_stars=list(await db.scalars(
-            select(Attack.stars).where(Attack.attacker_id == owner_id).order_by(Attack.attacked_at)
+            select(Attack.stars).where(Attack.attacker_id == owner_id, *after(Attack.attacked_at)).order_by(Attack.attacked_at)
         )),
         symbols=symbols,
         sectors=set(await db.scalars(select(Stock.sector_code).where(Stock.symbol.in_(symbols)))) if symbols else set(),
@@ -258,21 +292,26 @@ async def _record(db: AsyncSession, owner_id: str, total_assets: Decimal) -> Rec
         )),
         total_assets=total_assets,
         sold_at_profit=bool(await db.scalar(select(exists().where(
-            Order.owner_id == owner_id, Order.side == "sell", Order.realized_pnl > 0
+            Order.owner_id == owner_id, Order.side == "sell", Order.realized_pnl > 0, *after(Order.created_at)
         )))),
     )
 
 
 async def progress(db: AsyncSession, owner_id: str, total_assets: Decimal) -> set[str]:
-    """Codes of the tasks done, marking the ones met now. The caller commits."""
-    done = set(await db.scalars(select(SubquestTask.code).where(SubquestTask.owner_id == owner_id)))
-    record = await _record(db, owner_id, total_assets)
-    met = {
-        task_code(stage, task.key) for stage, tasks in TASKS.items() for task in tasks
-        if not task.on_buy and task_code(stage, task.key) not in done and task.check(record)
-    }
-    await _mark(db, owner_id, met)
-    return done | met
+    """Codes of the tasks done: every task of an opened stage, and the current stage's since it began,
+    marking the ones met now. Later stages have none yet. The caller commits."""
+    opened, stage, since = await _stage_now(db, owner_id)
+    done = {task_code(s, task.key) for s in opened for task in TASKS[s]}
+    if stage is None:
+        return done
+    query = select(SubquestTask.code).where(SubquestTask.owner_id == owner_id)
+    if since is not None:
+        query = query.where(SubquestTask.done_at >= since)
+    marks = {code.removeprefix(f"{stage}.") for code in await db.scalars(query) if code.startswith(f"{stage}.")}
+    record = await _record(db, owner_id, total_assets, since, marks)  # marks also holds valleys cleared again
+    met = {task.key for task in TASKS[stage] if not task.on_buy and task.key not in marks and task.check(record)}
+    await _mark(db, owner_id, {task_code(stage, key) for key in met})
+    return done | {task_code(stage, task.key) for task in TASKS[stage] if task.key in marks | met}
 
 
 async def draw_stock(db: AsyncSession, prices: PriceService, stage: int) -> tuple[Stock, Quote] | None:
