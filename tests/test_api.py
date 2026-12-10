@@ -195,6 +195,9 @@ async def test_stress_test_scores_any_holdings_without_saving(client):
     assert rows["005930"]["model_source"] == "symbol" and rows["G5030"]["model_source"] == "sector"
     expected = sum(row["weight"] * row["impact_pct"] for row in rows.values())
     assert float(result["weighted_return_pct"]) == pytest.approx(expected, abs=1e-6)
+    # the same market line and star rule as an attack, so a preview card agrees with the attack's result
+    market = float(result["market_return_pct"])
+    assert market < 0 and result["star"] == (float(result["weighted_return_pct"]) < market)
 
     # a sector ETF bought in the shop has no asset_group: it must still follow its own sector, not the market
     etf = {"card_code": "financial_crisis", "holdings": [{"symbol": "091160", "name": "KODEX 반도체", "weight": 1}]}
