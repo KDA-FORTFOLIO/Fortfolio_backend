@@ -44,6 +44,18 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+async def user_for_token(db: AsyncSession, token: str) -> str | None:
+    """The player a token from POST /auth/enter belongs to; None if it is unknown or was replaced."""
+    token_hash = hash_token(token)
+    cached = _token_cache.get(token_hash)
+    if cached and cached[1] > time.monotonic():
+        return cached[0]
+    nickname = await db.scalar(select(Player.nickname).where(Player.token_hash == token_hash))
+    if nickname:
+        _token_cache[token_hash] = (nickname, time.monotonic() + TOKEN_CACHE_SECONDS)
+    return nickname
+
+
 async def current_user_id(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
@@ -59,13 +71,8 @@ async def current_user_id(
     if user_id:
         return str(user_id)
     if credentials:
-        token_hash = hash_token(credentials.credentials)
-        cached = _token_cache.get(token_hash)
-        if cached and cached[1] > time.monotonic():
-            return cached[0]
-        nickname = await db.scalar(select(Player.nickname).where(Player.token_hash == token_hash))
+        nickname = await user_for_token(db, credentials.credentials)
         if nickname:
-            _token_cache[token_hash] = (nickname, time.monotonic() + TOKEN_CACHE_SECONDS)
             return nickname
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token is invalid or was replaced by a newer sign-in")
     if settings.debug_identity_enabled and x_debug_user_id:
