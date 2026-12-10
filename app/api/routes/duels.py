@@ -119,11 +119,16 @@ async def _end_turn(db: AsyncSession, duel: Duel) -> None:
         duel.winner_id = duel.challenger_id if mine > theirs else duel.opponent_id
 
 
-async def _pass_missed_turns(db: AsyncSession, duel: Duel) -> None:
+async def _pass_missed_turns(db: AsyncSession, duel: Duel, user_id: str) -> None:
     """Turns whose minute is up pass with no attack and no stars. Checked whenever the duel is read or played,
     so no timer runs on the server; each missed turn starts the next one's minute.
+
+    A round's first minute starts only once the player who attacks first opens the duel (turn_started_at is
+    None until then), so a challenger who comes in late still gets the whole minute.
     """
-    if duel.turn_started_at is None:  # a duel from before the clock: its minute starts now
+    if duel.turn_started_at is None:
+        if _turn(duel) != user_id:
+            return
         duel.turn_started_at = datetime.now(timezone.utc)
     while _turn(duel) is not None:
         started = _started(duel)
@@ -155,7 +160,8 @@ def _summary(duel: Duel, icons: dict[str, str | None]) -> dict:
         status=duel.status,
         round=duel.round,
         turn=_turn(duel),
-        turn_deadline=_started(duel) + timedelta(seconds=TURN_SECONDS) if _turn(duel) else None,
+        # null while the first attacker has not opened the duel yet: the minute has not started
+        turn_deadline=_started(duel) + timedelta(seconds=TURN_SECONDS) if _turn(duel) and duel.turn_started_at else None,
         created_at=duel.created_at,
     )
 
@@ -199,7 +205,7 @@ async def _my_duel(db: AsyncSession, duel_id: UUID, user_id: str, *, state: str 
     duel = await db.get(Duel, duel_id, with_for_update=True)
     if duel is None or user_id not in {duel.challenger_id, duel.opponent_id}:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Duel not found")
-    await _pass_missed_turns(db, duel)
+    await _pass_missed_turns(db, duel, user_id)
     if state is not None and duel.status != state:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Duel is {duel.status}, not {state}")
     return duel
@@ -225,7 +231,7 @@ async def _deal(db: AsyncSession, duel: Duel, bundle: Bundle) -> None:
     """Each player's 8 are dealt for the other's village, like a raid hand (app/services/raid_hand.py)."""
     duel.challenger_cards = deal_for_village(bundle, await _saved_portfolio(db, duel.opponent_id))
     duel.opponent_cards = deal_for_village(bundle, await _saved_portfolio(db, duel.challenger_id))
-    duel.turn_started_at = datetime.now(timezone.utc)
+    duel.turn_started_at = None  # the first attacker's minute starts when they open the duel
     duel.turn_count = 0
     duel.status = "playing"
 
