@@ -233,6 +233,10 @@ async def test_a_missed_minute_passes_the_turn(client):
         await seed_village(name)
     duel = await start(client)
     url = f"{URL}/{duel['id']}"
+    # The minute starts when ant, who attacks first, opens the duel; whale waiting in it does not start it.
+    assert duel["turn_deadline"] is None
+    assert (await client.get(url, headers=as_("whale"))).json()["turn_deadline"] is None
+    duel = (await client.get(url, headers=as_("ant"))).json()
     deadline = datetime.fromisoformat(duel["turn_deadline"])
     assert timedelta(seconds=55) < deadline - datetime.now(timezone.utc) <= timedelta(seconds=60)
     await set_cards(duel["id"], THREE, THREE)
