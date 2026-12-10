@@ -32,6 +32,8 @@ def kiwoom_transport(handler_log: list, *, info=None, token_codes=None):
             code = token_codes.pop(0)
             return httpx.Response(200, json={"return_code": code, "return_msg": "인증 실패[8005:Token이 유효하지 않습니다]"})
         if request.headers.get("api-id") == "ka10095":
+            if body["stk_cd"].count("|") >= 100:  # Kiwoom's limit, as the live server answers it
+                return httpx.Response(200, json={"return_code": 5, "return_msg": "허용된 요청 개수를 초과하였습니다[1634]"})
             rows = [{"stk_cd": c, **(info or {})[c]} for c in body["stk_cd"].split("|") if c in (info or {})]
             return httpx.Response(200, json={"return_code": 0, "atn_stk_infr": rows})
         data = (info or {}).get(body["stk_cd"])
@@ -243,3 +245,14 @@ async def test_no_token_gives_up_at_once():
     await service.aclose()
     assert found == {} and missing == ["005930", "000660", "035420"]
     assert calls == ["/oauth2/token"]
+
+
+async def test_batch_prices_go_100_symbols_per_call():
+    calls = []
+    info = {f"{n:06d}": SAMSUNG for n in range(117)}
+    kiwoom = KiwoomClient("mock", "k", "s", transport=kiwoom_transport(calls, info=info), min_interval=0)
+    found, missing = await PriceService(kiwoom).quotes(sorted(info))
+    await kiwoom.aclose()
+    assert len(found) == 117 and missing == []
+    # Two batch calls (100 + 17), and no symbol asked one by one.
+    assert [(c[1], c[2]["stk_cd"].count("|") + 1) for c in calls if c[1]] == [("ka10095", 100), ("ka10095", 17)]
