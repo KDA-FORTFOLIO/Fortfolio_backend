@@ -187,6 +187,10 @@ class Duel(Base):
     round: Mapped[int] = mapped_column(Integer, default=1)
     challenger_cards: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     opponent_cards: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Turns taken this round, played or missed; they alternate from the challenger, 3 each.
+    turn_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # When the player on turn got the turn; they have one minute (TURN_SECONDS in duels.py) to play a card.
+    turn_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Answers to "play again?" after a tie; null until given.
     challenger_rematch: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     opponent_rematch: Mapped[bool | None] = mapped_column(Boolean, nullable=True)

@@ -1,22 +1,24 @@
 """1:1 duels (2026-12-09). Anyone may challenge anyone. Each player is dealt 8 cards for the other's village
-(like a raid hand, app/services/raid_hand.py) and plays 3, one card a turn, taking turns on the other's village: challenger, opponent, challenger, ... (2026-12-10). Each card is a
+(like a raid hand, app/services/raid_hand.py) and plays 3, one card a turn, taking turns on the other's
+village: challenger, opponent, challenger, ... (2026-12-10). Each card is a
 one-card PvP attack (star rewards and losses, daily caps); the attack fee is paid once a round, on a player's
-first card, so a round costs what one 3-card attack does. More stars wins. A tie asks both "play again?" and replays (same order, new cards) only
-when both say yes. There is no time limit: a player can forfeit instead. The app polls GET /duels/{id}.
+first card, so a round costs what one 3-card attack does. More stars wins. Each turn has one minute: a player
+who plays no card in time loses that turn (no attack, no stars; their cards stay in hand). A tie asks both "play again?" and replays (same order, new cards) only
+when both say yes. A player can also forfeit. The app polls GET /duels/{id}.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.routes.game import (
-    ATTACK_CARDS, HAND_SIZE, _attack_view, _card_or_404, _card_view, _saved_portfolio, deal_for_village, notify,
+    ATTACK_CARDS, _attack_view, _card_or_404, _card_view, _saved_portfolio, deal_for_village, notify,
     settle_attack,
 )
 from app.core.auth import current_user_id
@@ -28,6 +30,10 @@ from app.services.economy import lock_village
 from app.stress.bundle import Bundle, get_bundle
 
 router = APIRouter(prefix="/duels", tags=["duels"])
+
+TURN_SECONDS = 60
+# Extra time the server allows past the deadline the app shows, for a card sent in the last second.
+TURN_GRACE_SECONDS = 3
 
 
 class DuelRequestInput(BaseModel):
@@ -55,6 +61,8 @@ class DuelSummaryView(BaseModel):
     round: int
     # Whose attack is next while playing; null otherwise.
     turn: str | None
+    # When the turn passes with no stars if no card is played; null unless playing.
+    turn_deadline: datetime | None
     created_at: datetime
 
 
@@ -67,22 +75,62 @@ class DuelView(DuelSummaryView):
     forfeited_by: str | None
     challenger_rematch: bool | None
     opponent_rematch: bool | None
-    # My cards not yet played this round; empty before accepting and once I have played 3.
+    # My cards not yet played this round; empty before accepting and once my turns are used up.
     my_cards: list[CardView]
+    # My turns still to come this round (3 at the start); a missed turn uses one up.
+    my_turns_left: int
     # This round's attacks (one card each) in the order played: challenger, opponent, challenger, ...
     attacks: list[AttackView]
 
 
-def _left(cards: list[str] | None) -> int:
-    """Cards a player may still play this round: each card played leaves the hand."""
-    return 0 if cards is None else len(cards) - (HAND_SIZE - ATTACK_CARDS)
+def _turns_left(duel: Duel, user_id: str) -> int:
+    """Turns taken alternate from the challenger: 0, 2, 4 are theirs; 1, 3, 5 the opponent's."""
+    if duel.status != "playing":
+        return 0
+    taken = (duel.turn_count + 1) // 2 if user_id == duel.challenger_id else duel.turn_count // 2
+    return ATTACK_CARDS - taken
 
 
 def _turn(duel: Duel) -> str | None:
     if duel.status != "playing":
         return None
-    # Even hands: the challenger, who goes first, is due.
-    return duel.challenger_id if _left(duel.challenger_cards) == _left(duel.opponent_cards) else duel.opponent_id
+    return duel.challenger_id if duel.turn_count % 2 == 0 else duel.opponent_id
+
+
+def _started(duel: Duel) -> datetime:
+    started = duel.turn_started_at or duel.created_at
+    return started if started.tzinfo else started.replace(tzinfo=timezone.utc)  # SQLite drops the zone
+
+
+async def _end_turn(db: AsyncSession, duel: Duel) -> None:
+    """After a card or a missed turn: settle the round once the opponent's third turn is over."""
+    duel.turn_started_at = datetime.now(timezone.utc)
+    duel.turn_count += 1
+    if duel.turn_count < 2 * ATTACK_CARDS:
+        return
+    stars = {duel.challenger_id: 0, duel.opponent_id: 0}
+    for attack in await _round_attacks(db, duel):
+        stars[attack.attacker_id] += attack.stars
+    mine, theirs = stars[duel.challenger_id], stars[duel.opponent_id]
+    if mine == theirs:
+        duel.status = "tied"
+    else:
+        duel.status = "done"
+        duel.winner_id = duel.challenger_id if mine > theirs else duel.opponent_id
+
+
+async def _pass_missed_turns(db: AsyncSession, duel: Duel) -> None:
+    """Turns whose minute is up pass with no attack and no stars. Checked whenever the duel is read or played,
+    so no timer runs on the server; each missed turn starts the next one's minute.
+    """
+    if duel.turn_started_at is None:  # a duel from before the clock: its minute starts now
+        duel.turn_started_at = datetime.now(timezone.utc)
+    while _turn(duel) is not None:
+        started = _started(duel)
+        if datetime.now(timezone.utc) <= started + timedelta(seconds=TURN_SECONDS + TURN_GRACE_SECONDS):
+            return
+        await _end_turn(db, duel)
+        duel.turn_started_at = started + timedelta(seconds=TURN_SECONDS)
 
 
 def _side(duel: Duel, user_id: str) -> str:
@@ -107,6 +155,7 @@ def _summary(duel: Duel, icons: dict[str, str | None]) -> dict:
         status=duel.status,
         round=duel.round,
         turn=_turn(duel),
+        turn_deadline=_started(duel) + timedelta(seconds=TURN_SECONDS) if _turn(duel) else None,
         created_at=duel.created_at,
     )
 
@@ -127,7 +176,7 @@ async def _view(db: AsyncSession, bundle: Bundle, duel: Duel, user_id: str) -> D
     for attack in attacks:
         stars[attack.attacker_id] += attack.stars
     codes = getattr(duel, f"{_side(duel, user_id)}_cards") or []
-    if duel.status != "playing" or _left(codes) <= 0:
+    if _turns_left(duel, user_id) <= 0:
         codes = []
     return DuelView(
         **_summary(duel, await _icons(db, {duel.challenger_id, duel.opponent_id})),
@@ -137,19 +186,34 @@ async def _view(db: AsyncSession, bundle: Bundle, duel: Duel, user_id: str) -> D
         forfeited_by=duel.forfeited_by,
         challenger_rematch=duel.challenger_rematch,
         opponent_rematch=duel.opponent_rematch,
+        my_turns_left=_turns_left(duel, user_id),
         my_cards=[_card_view(bundle, bundle.card(code)) for code in codes if bundle.card(code) is not None],
         attacks=[_attack_view(attack) for attack in attacks],
     )
 
 
 async def _my_duel(db: AsyncSession, duel_id: UUID, user_id: str, *, state: str | None = None) -> Duel:
-    """The duel, locked so two moves on it run in turn; 404 unless I play in it, 409 unless it is in `state`."""
+    """The duel, locked so two moves on it run in turn, with missed turns passed; 404 unless I play in it,
+    409 unless it is in `state`. A caller that changes nothing else still commits, to keep the passed turns.
+    """
     duel = await db.get(Duel, duel_id, with_for_update=True)
     if duel is None or user_id not in {duel.challenger_id, duel.opponent_id}:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Duel not found")
+    await _pass_missed_turns(db, duel)
     if state is not None and duel.status != state:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Duel is {duel.status}, not {state}")
     return duel
+
+
+async def _attacked_this_round(db: AsyncSession, duel: Duel, user_id: str) -> bool:
+    """The fee is paid on my first attack of the round, even when a missed turn came before it."""
+    return bool(
+        await db.scalar(
+            select(func.count(Attack.id)).where(
+                Attack.duel_id == duel.id, Attack.duel_round == duel.round, Attack.attacker_id == user_id
+            )
+        )
+    )
 
 
 async def _has_village(db: AsyncSession, owner_id: str) -> bool:
@@ -161,6 +225,8 @@ async def _deal(db: AsyncSession, duel: Duel, bundle: Bundle) -> None:
     """Each player's 8 are dealt for the other's village, like a raid hand (app/services/raid_hand.py)."""
     duel.challenger_cards = deal_for_village(bundle, await _saved_portfolio(db, duel.opponent_id))
     duel.opponent_cards = deal_for_village(bundle, await _saved_portfolio(db, duel.challenger_id))
+    duel.turn_started_at = datetime.now(timezone.utc)
+    duel.turn_count = 0
     duel.status = "playing"
 
 
@@ -220,9 +286,8 @@ async def get_duel(
     db: AsyncSession = Depends(get_db),
     bundle: Bundle = Depends(get_bundle),
 ):
-    duel = await db.get(Duel, duel_id)
-    if duel is None or user_id not in {duel.challenger_id, duel.opponent_id}:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Duel not found")
+    duel = await _my_duel(db, duel_id, user_id)
+    await db.commit()
     return await _view(db, bundle, duel, user_id)
 
 
@@ -278,20 +343,10 @@ async def attack(
     villages = {owner: await lock_village(db, owner) for owner in sorted([user_id, other])}
     await settle_attack(
         db, request, bundle, [card], villages, user_id, other,
-        charge_fee=len(hand) == HAND_SIZE, duel_id=duel.id, duel_round=duel.round,
+        charge_fee=not await _attacked_this_round(db, duel, user_id), duel_id=duel.id, duel_round=duel.round,
     )
     setattr(duel, f"{side}_cards", [code for code in hand if code != card.code])  # a new list, so it is saved
-
-    if _left(duel.opponent_cards) == 0:  # the opponent played last: settle the round
-        stars = {duel.challenger_id: 0, duel.opponent_id: 0}
-        for attack in await _round_attacks(db, duel):
-            stars[attack.attacker_id] += attack.stars
-        mine, theirs = stars[duel.challenger_id], stars[duel.opponent_id]
-        if mine == theirs:
-            duel.status = "tied"
-        else:
-            duel.status = "done"
-            duel.winner_id = duel.challenger_id if mine > theirs else duel.opponent_id
+    await _end_turn(db, duel)
     await db.commit()
     return await _view(db, bundle, duel, user_id)
 

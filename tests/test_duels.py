@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -28,6 +29,16 @@ async def set_cards(duel_id, challenger, opponent):
         return [*chosen, *[card.code for card in get_bundle().cards if card.code not in {*chosen, NOT_DEALT}]][:8]
 
     duel.challenger_cards, duel.opponent_cards = hand(challenger), hand(opponent)
+    await db.commit()
+    await sessions.aclose()
+
+
+async def turn_began(duel_id, seconds_ago):
+    """Move the start of the current turn back, as if the player on turn had been waiting."""
+    sessions = app.dependency_overrides[get_db]()
+    db = await anext(sessions)
+    duel = await db.get(Duel, UUID(duel_id))
+    duel.turn_started_at = datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)
     await db.commit()
     await sessions.aclose()
 
@@ -105,7 +116,7 @@ async def test_turns_alternate_tie_rematch_and_forfeit(client):
     for name in ("ant", "whale"):
         await seed_village(name)
     duel = await start(client)
-    assert (duel["status"], duel["turn"], len(duel["my_cards"])) == ("playing", "ant", 8)
+    assert (duel["status"], duel["turn"], len(duel["my_cards"]), duel["my_turns_left"]) == ("playing", "ant", 8, 3)
     url = f"{URL}/{duel['id']}"
     assert (await client.delete(url, headers=as_("ant"))).status_code == 409  # started: forfeit instead
     # Same village, same cards: same stars, so the round is a tie.
@@ -127,7 +138,7 @@ async def test_turns_alternate_tie_rematch_and_forfeit(client):
     assert Decimal(third["attacks"][2]["fee"]) == 0
     await play(client, url, "whale", THREE[1])
     last = (await play(client, url, "ant", THREE[2])).json()
-    assert (last["turn"], last["my_cards"], last["status"]) == ("whale", [], "playing")  # ant has played 3
+    assert (last["turn"], last["my_cards"], last["my_turns_left"], last["status"]) == ("whale", [], 0, "playing")
     tied = (await play(client, url, "whale", THREE[2])).json()
     assert [a["attacker_id"] for a in tied["attacks"]] == ["ant", "whale"] * 3
     assert tied["challenger_stars"] == tied["opponent_stars"]
@@ -214,3 +225,35 @@ async def test_each_hand_is_dealt_for_the_other_village(client):
     assert len(codes) == 8 and len(codes & {"deepseek_2025", "memory_winter_2024", "us_fdpr_2024"}) == 1
     whale = (await client.get(f"{URL}/{duel['id']}", headers=as_("whale"))).json()
     assert len({card["code"] for card in whale["my_cards"]}) == 8
+
+
+async def test_a_missed_minute_passes_the_turn(client):
+    await add_players("ant", "whale")
+    for name in ("ant", "whale"):
+        await seed_village(name)
+    duel = await start(client)
+    url = f"{URL}/{duel['id']}"
+    deadline = datetime.fromisoformat(duel["turn_deadline"])
+    assert timedelta(seconds=55) < deadline - datetime.now(timezone.utc) <= timedelta(seconds=60)
+    await set_cards(duel["id"], THREE, THREE)
+
+    await turn_began(duel["id"], 62)  # past the minute, inside the grace: still ant's turn
+    assert (await client.get(url, headers=as_("whale"))).json()["turn"] == "ant"
+    await turn_began(duel["id"], 64)
+    passed = (await client.get(url, headers=as_("whale"))).json()
+    assert (passed["turn"], passed["attacks"], len(passed["my_cards"])) == ("whale", [], 8)
+    assert (await play(client, url, "ant", THREE[0])).status_code == 409  # too late
+    view = (await client.get(url, headers=as_("ant"))).json()
+    mine = view["my_cards"]
+    assert (len(mine), view["my_turns_left"]) == (8, 2)  # the missed turn takes no card, but one of ant's 3 turns
+
+    await play(client, url, "whale", THREE[0])
+    ant_card = mine[0]["code"]
+    first = (await play(client, url, "ant", ant_card)).json()
+    assert Decimal(first["attacks"][-1]["fee"]) > 0  # ant's first attack of the round still pays the fee
+
+    # Nobody plays for a long time: every remaining turn passes, one minute each, and the round ends.
+    await turn_began(duel["id"], 60 * 10)
+    over = (await client.get(url, headers=as_("ant"))).json()
+    assert over["status"] in {"tied", "done"} and over["turn"] is None and over["turn_deadline"] is None
+    assert len(over["attacks"]) == 2
