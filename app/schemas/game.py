@@ -138,7 +138,7 @@ class AttackCardResultView(BaseModel):
     weighted_return_pct: Decimal
     equal_weight_return_pct: Decimal
     impact_details: list[dict]
-    # PvP only: the card's market return (average stock) and whether the village fell further (a star).
+    # The card's market return (average stock) and whether the village fell further (a star): attacks and stress tests.
     market_return_pct: Decimal | None = None
     star: bool | None = None
 

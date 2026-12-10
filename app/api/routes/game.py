@@ -383,12 +383,18 @@ async def stress_test(
     _: str = Depends(current_user_id),
     bundle: Bundle = Depends(get_bundle),
 ):
-    """Play one card on any holdings, for practice and the self test. Saves nothing and pays nothing."""
+    """Play one card on any holdings, for practice and the self test. Saves nothing and pays nothing.
+
+    It also sends the card's market average and the star, as an attack would score them (play_cards), so the
+    app draws the same line on a preview card as on the attack's result (2026-12-10; before, it used KOSPI).
+    """
     card = _card_or_404(bundle, payload.card_code)
     total = sum(item.weight for item in payload.holdings)
     positions = [Position(item.symbol, item.name, item.weight / total, item.asset_group) for item in payload.holdings]
     seed = secrets.randbits(63)
     outcome = play_card(bundle, card, positions, seed)
+    weighted = _pct(outcome["weighted_return_pct"])
+    market = _pct(math.expm1(card.market_moves["ALL"]))
     return AttackCardResultView(
         card_code=card.code,
         card_name=card.name,
@@ -396,9 +402,11 @@ async def stress_test(
         play_order=1,
         seed=seed,
         noise_scale=outcome["noise_scale"],
-        weighted_return_pct=_pct(outcome["weighted_return_pct"]),
+        weighted_return_pct=weighted,
         equal_weight_return_pct=_pct(outcome["equal_weight_return_pct"]),
         impact_details=outcome["impact_details"],
+        market_return_pct=market,
+        star=weighted < market,
     )
 
 

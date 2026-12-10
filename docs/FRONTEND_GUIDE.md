@@ -231,6 +231,7 @@ export async function enter(nickname, pin) {
 
 - **파괴율 연출:** 카드 3장의 피해를 **더해서**(곱하지 않아요) 누적으로 보여 줘요. 1번 카드 뒤 `-card_results[0].weighted_return_pct`, 2번 뒤 앞 두 장의 합, … 마지막이 `destruction_pct`예요. 화면에는 100%까지만 보여 주세요(`destruction_pct`는 0~1로 잘라서 와요. 마을이 오히려 오른 경우 0이에요). 중간 단계도 0~100%로 잘라 주세요.
 - **결과 화면:** 카드마다 `weighted_return_pct`(마을 피해)와 `market_return_pct`(시장), `star`, 건물별 `impact_details`를 보여 줘요. 아래 필드 설명은 카드 하나(`card_results[]`) 기준이에요.
+- **미리보기 카드(`POST /stress-test`)도 같은 선을 보내요(2026-12-10):** `market_return_pct`와 `star`가 공격 결과와 같은 규칙으로 와요. 첫째·둘째 카드에 코스피 변화(`context.kospi_change_pct`)를 쓰면 33장에서 2%p 넘게 달라 별이 뒤집힐 수 있으니 이 값을 쓰세요.
 - **돈:** 공격자는 `fee`를 내고 `reward`를 받아요. 방어자는 `loss`를 잃어요. 현금 기록 `reason`은 `attack_fee`, `attack_reward`, `attack_loss`, `forced_sell`이에요.
 - 지난 공격은 `GET /api/v1/attacks/{id}`로 다시 열어요. 방어자에게만 `holdings`가 채워져 와요.
 
