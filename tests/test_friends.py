@@ -4,6 +4,7 @@ from app.db.models import Player
 from app.db.session import get_db
 from app.main import app
 from tests.test_api import THREE, attack_body, give_hand, seed_village
+from tests.test_push import SUBSCRIPTION, sent  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.anyio
 
@@ -72,3 +73,25 @@ async def test_request_rejections(client):
     assert (await client.post("/api/v1/friends", json={"nickname": "ant"}, headers=as_("ant"))).status_code == 422
     assert (await client.post("/api/v1/friends", json={"nickname": "nobody"}, headers=as_("ant"))).status_code == 404
     assert (await client.post("/api/v1/friends", json={"nickname": "a b"}, headers=as_("ant"))).status_code == 422
+
+
+async def test_request_and_accept_notify(client, sent):
+    await add_players("ant", "whale", "shark")
+    for name in ("ant", "whale"):
+        device = {**SUBSCRIPTION, "endpoint": f"{SUBSCRIPTION['endpoint']}-{name}"}  # one device each
+        await client.put("/api/v1/push/subscription", json=device, headers=as_(name))
+    await client.post("/api/v1/friends", json={"nickname": "whale"}, headers=as_("ant"))
+    assert [message for _, message in sent] == [
+        {"title": "친구 요청이 왔어요", "body": "ant님이 친구를 신청했어요", "friend": "ant"}
+    ]
+    await client.post("/api/v1/friends/ant/accept", headers=as_("whale"))
+    assert sent[-1][1] == {"title": "친구 요청을 수락했어요", "body": "whale님과 친구가 됐어요", "friend": "whale"}
+    # Asking back someone who already asked you makes you friends at once, and they hear about it.
+    await client.post("/api/v1/friends", json={"nickname": "ant"}, headers=as_("shark"))  # shark has no device
+    await client.post("/api/v1/friends", json={"nickname": "shark"}, headers=as_("ant"))
+    assert len(sent) == 3 and sent[-1][1]["title"] == "친구 요청이 왔어요"  # only ant heard, about shark's request
+    await client.post("/api/v1/friends", json={"nickname": "whale"}, headers=as_("shark"))
+    await client.delete("/api/v1/friends/shark?pending=true", headers=as_("whale"))
+    await client.post("/api/v1/friends", json={"nickname": "shark"}, headers=as_("whale"))
+    await client.post("/api/v1/friends", json={"nickname": "whale"}, headers=as_("shark"))
+    assert sent[-1][1] == {"title": "친구 요청을 수락했어요", "body": "shark님과 친구가 됐어요", "friend": "shark"}

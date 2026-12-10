@@ -1,11 +1,12 @@
 """Friends: request by nickname, the other player accepts. Friends only get a shortcut list;
 any village can still be visited and attacked."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes.game import notify
 from app.core.auth import current_user_id
 from app.db.models import Friendship, Player, Portfolio, PortfolioHolding
 from app.db.models.game import utc_now
@@ -13,6 +14,11 @@ from app.db.session import get_db
 from app.schemas.auth import FriendRequestInput, FriendStatusView, FriendsView, FriendView
 
 router = APIRouter(prefix="/friends", tags=["friends"])
+
+
+def _accepted(me: str) -> dict:
+    """Push to the player whose request was just accepted."""
+    return {"title": "친구 요청을 수락했어요", "body": f"{me}님과 친구가 됐어요", "friend": me}
 
 
 def _pair(one: str, other: str) -> tuple[str, str]:
@@ -50,7 +56,10 @@ async def list_friends(user_id: str = Depends(current_user_id), db: AsyncSession
 
 @router.post("", response_model=FriendStatusView)
 async def request_friend(
-    payload: FriendRequestInput, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)
+    payload: FriendRequestInput,
+    background: BackgroundTasks,
+    user_id: str = Depends(current_user_id),
+    db: AsyncSession = Depends(get_db),
 ):
     """Send a request. If that player already asked me, we become friends at once."""
     other = payload.nickname
@@ -64,6 +73,7 @@ async def request_friend(
             raise HTTPException(status.HTTP_409_CONFLICT, "Already friends or already requested")
         row.accepted_at = utc_now()
         await db.commit()
+        await notify(db, background, other, _accepted(user_id))
         return FriendStatusView(status="friends")
     player_a, player_b = _pair(user_id, other)
     db.add(Friendship(player_a=player_a, player_b=player_b, requester_id=user_id))
@@ -72,16 +82,25 @@ async def request_friend(
     except IntegrityError:  # both asked at the same moment; the app reloads the list
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Already friends or already requested")
+    await notify(
+        db, background, other, {"title": "친구 요청이 왔어요", "body": f"{user_id}님이 친구를 신청했어요", "friend": user_id}
+    )
     return FriendStatusView(status="requested")
 
 
 @router.post("/{nickname}/accept", response_model=FriendStatusView)
-async def accept_friend(nickname: str, user_id: str = Depends(current_user_id), db: AsyncSession = Depends(get_db)):
+async def accept_friend(
+    nickname: str,
+    background: BackgroundTasks,
+    user_id: str = Depends(current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
     row = await _row(db, user_id, nickname)
     if row is None or row.accepted_at or row.requester_id != nickname:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No request from this player")
     row.accepted_at = utc_now()
     await db.commit()
+    await notify(db, background, nickname, _accepted(user_id))
     return FriendStatusView(status="friends")
 
 
