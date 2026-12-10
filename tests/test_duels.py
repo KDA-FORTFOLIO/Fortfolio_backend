@@ -238,7 +238,8 @@ async def test_a_missed_minute_passes_the_turn(client):
     assert (await client.get(url, headers=as_("whale"))).json()["turn_deadline"] is None
     duel = (await client.get(url, headers=as_("ant"))).json()
     deadline = datetime.fromisoformat(duel["turn_deadline"])
-    assert timedelta(seconds=55) < deadline - datetime.now(timezone.utc) <= timedelta(seconds=60)
+    # 10 seconds to look over the villages, then the minute
+    assert timedelta(seconds=65) < deadline - datetime.now(timezone.utc) <= timedelta(seconds=70)
     await set_cards(duel["id"], THREE, THREE)
 
     await turn_began(duel["id"], 62)  # past the minute, inside the grace: still ant's turn

@@ -34,6 +34,8 @@ router = APIRouter(prefix="/duels", tags=["duels"])
 TURN_SECONDS = 60
 # Extra time the server allows past the deadline the app shows, for a card sent in the last second.
 TURN_GRACE_SECONDS = 3
+# Before a round's first minute: time for both players to look over the other's village (the app shows no clock).
+LOOK_SECONDS = 10
 
 
 class DuelRequestInput(BaseModel):
@@ -124,12 +126,13 @@ async def _pass_missed_turns(db: AsyncSession, duel: Duel, user_id: str) -> None
     so no timer runs on the server; each missed turn starts the next one's minute.
 
     A round's first minute starts only once the player who attacks first opens the duel (turn_started_at is
-    None until then), so a challenger who comes in late still gets the whole minute.
+    None until then), so a challenger who comes in late still gets the whole minute. The other player is
+    already in by then (accepting opens the duel), so both then get LOOK_SECONDS to look before it runs.
     """
     if duel.turn_started_at is None:
         if _turn(duel) != user_id:
             return
-        duel.turn_started_at = datetime.now(timezone.utc)
+        duel.turn_started_at = datetime.now(timezone.utc) + timedelta(seconds=LOOK_SECONDS)
     while _turn(duel) is not None:
         started = _started(duel)
         if datetime.now(timezone.utc) <= started + timedelta(seconds=TURN_SECONDS + TURN_GRACE_SECONDS):
