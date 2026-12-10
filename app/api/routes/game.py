@@ -796,6 +796,8 @@ async def received_attacks(user_id: str = Depends(current_user_id), db: AsyncSes
             destruction_pct=destruction(attack.weighted_return_pct),
             stars=attack.stars,
             loss=attack.loss,
+            reward_stars=attack.reward_stars,
+            loss_stars=attack.loss_stars,
         )
         for attack in attacks
     ]

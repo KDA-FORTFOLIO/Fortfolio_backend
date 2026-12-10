@@ -197,6 +197,10 @@ class AttackSummaryView(BaseModel):
     destruction_pct: Decimal
     stars: int
     loss: Decimal
+    # The daily caps: stars the attacker was paid for and stars the defender paid for. Fewer than stars
+    # means a cap was reached (reward_stars 0 with stars: the attacker was at the cap and nothing moved).
+    reward_stars: int = 0
+    loss_stars: int = 0
 
 
 class VillageSummaryView(BaseModel):
