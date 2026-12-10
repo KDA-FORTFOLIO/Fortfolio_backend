@@ -651,9 +651,13 @@ async def settle_attack(
     villages: dict[str, Portfolio],
     attacker_id: str,
     defender_id: str,
+    charge_fee: bool = True,
     **fields,
 ) -> Attack:
-    """Play the cards and move the money (rules at the top of this file). Both villages must be locked."""
+    """Play the cards and move the money (rules at the top of this file). Both villages must be locked.
+
+    charge_fee=False skips the fee: a duel turn plays one card, and only a player's first card of a round pays.
+    """
     portfolio = villages[defender_id]
     base_value = sum((holding.market_value for holding in portfolio.holdings), Decimal("0"))
     if not portfolio.holdings or base_value <= 0:
@@ -668,7 +672,7 @@ async def settle_attack(
     paying = reward_left > 0  # at the cap: a free attack that moves no money
     attack = new_attack(
         bundle, cards, attacker_id, portfolio, base_value, **fields,
-        fee=_won(attacker_assets * ATTACK_FEE) if paying else Decimal(0),
+        fee=_won(attacker_assets * ATTACK_FEE) if paying and charge_fee else Decimal(0),
     )
     if attack.fee > 0:
         await spend(db, attacker_id, attack.fee, "attack_fee", str(attack.id))

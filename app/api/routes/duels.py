@@ -1,6 +1,7 @@
-"""1:1 duels (2026-12-09). Anyone may challenge anyone. The challenger attacks first, then the opponent, each
-with 3 of their own 8 dealt cards on the other's village. Each attack is a PvP attack (fee, star rewards and
-losses, daily caps). More stars wins. A tie asks both "play again?" and replays (same order, new cards) only
+"""1:1 duels (2026-12-09). Anyone may challenge anyone. Each player is dealt 8 cards and plays 3, one card a
+turn, taking turns on the other's village: challenger, opponent, challenger, ... (2026-12-10). Each card is a
+one-card PvP attack (star rewards and losses, daily caps); the attack fee is paid once a round, on a player's
+first card, so a round costs what one 3-card attack does. More stars wins. A tie asks both "play again?" and replays (same order, new cards) only
 when both say yes. There is no time limit: a player can forfeit instead. The app polls GET /duels/{id}.
 """
 
@@ -15,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.routes.game import (
-    _attack_view, _card_or_404, _card_view, _saved_portfolio, deal_cards, notify, settle_attack,
+    ATTACK_CARDS, HAND_SIZE, _attack_view, _card_or_404, _card_view, _saved_portfolio, deal_cards, notify,
+    settle_attack,
 )
 from app.core.auth import current_user_id
 from app.db.models import Attack, Duel, Player
@@ -33,14 +35,8 @@ class DuelRequestInput(BaseModel):
 
 
 class DuelAttackInput(BaseModel):
-    # Three different cards from my_cards, played in this order.
-    card_codes: list[str] = Field(min_length=3, max_length=3)
-
-
-class DuelPlayInput(BaseModel):
-    # The card shown, and how many cards came before it this turn (0 or 1; the third goes to /attack).
+    # One card from my_cards.
     card_code: str
-    order: int = Field(ge=0, le=1)
 
 
 class RematchInput(BaseModel):
@@ -71,18 +67,22 @@ class DuelView(DuelSummaryView):
     forfeited_by: str | None
     challenger_rematch: bool | None
     opponent_rematch: bool | None
-    # My 8 cards this round; empty before accepting and after my attack.
+    # My cards not yet played this round; empty before accepting and once I have played 3.
     my_cards: list[CardView]
-    # Cards the player on turn has shown so far this turn, in order; the attack itself settles all three.
-    played: list[str]
-    # This round's attacks, challenger's first.
+    # This round's attacks (one card each) in the order played: challenger, opponent, challenger, ...
     attacks: list[AttackView]
+
+
+def _left(cards: list[str] | None) -> int:
+    """Cards a player may still play this round: each card played leaves the hand."""
+    return 0 if cards is None else len(cards) - (HAND_SIZE - ATTACK_CARDS)
 
 
 def _turn(duel: Duel) -> str | None:
     if duel.status != "playing":
         return None
-    return duel.challenger_id if duel.challenger_cards is not None else duel.opponent_id
+    # Even hands: the challenger, who goes first, is due.
+    return duel.challenger_id if _left(duel.challenger_cards) == _left(duel.opponent_cards) else duel.opponent_id
 
 
 def _side(duel: Duel, user_id: str) -> str:
@@ -118,23 +118,26 @@ async def _round_attacks(db: AsyncSession, duel: Duel) -> list[Attack]:
         .options(selectinload(Attack.card_results), selectinload(Attack.broken_buildings))
         .execution_options(populate_existing=True)
     )
-    return sorted(attacks, key=lambda attack: attack.attacker_id != duel.challenger_id)
+    return sorted(attacks, key=lambda attack: attack.attacked_at)
 
 
 async def _view(db: AsyncSession, bundle: Bundle, duel: Duel, user_id: str) -> DuelView:
     attacks = await _round_attacks(db, duel)
-    stars = {attack.attacker_id: attack.stars for attack in attacks}
+    stars = {duel.challenger_id: 0, duel.opponent_id: 0}
+    for attack in attacks:
+        stars[attack.attacker_id] += attack.stars
     codes = getattr(duel, f"{_side(duel, user_id)}_cards") or []
+    if duel.status != "playing" or _left(codes) <= 0:
+        codes = []
     return DuelView(
         **_summary(duel, await _icons(db, {duel.challenger_id, duel.opponent_id})),
-        challenger_stars=stars.get(duel.challenger_id, 0),
-        opponent_stars=stars.get(duel.opponent_id, 0),
+        challenger_stars=stars[duel.challenger_id],
+        opponent_stars=stars[duel.opponent_id],
         winner=duel.winner_id,
         forfeited_by=duel.forfeited_by,
         challenger_rematch=duel.challenger_rematch,
         opponent_rematch=duel.opponent_rematch,
         my_cards=[_card_view(bundle, bundle.card(code)) for code in codes if bundle.card(code) is not None],
-        played=duel.played or [],
         attacks=[_attack_view(attack) for attack in attacks],
     )
 
@@ -157,7 +160,6 @@ async def _has_village(db: AsyncSession, owner_id: str) -> bool:
 def _deal(duel: Duel, bundle: Bundle) -> None:
     duel.challenger_cards = deal_cards(bundle)
     duel.opponent_cards = deal_cards(bundle)
-    duel.played = None
     duel.status = "playing"
 
 
@@ -261,56 +263,34 @@ async def attack(
     db: AsyncSession = Depends(get_db),
     bundle: Bundle = Depends(get_bundle),
 ):
-    """My turn: three of my cards on the other player's village. The second attack of a round settles it."""
+    """My turn: one of my cards on the other player's village. The opponent's third card settles the round."""
     duel = await _my_duel(db, duel_id, user_id, state="playing")
     if _turn(duel) != user_id:
         raise HTTPException(status.HTTP_409_CONFLICT, "Not your turn")
-    if len(set(payload.card_codes)) != 3:
-        raise HTTPException(422, "Pick three different cards")
-    cards = [_card_or_404(bundle, code) for code in payload.card_codes]
+    card = _card_or_404(bundle, payload.card_code)
     side = _side(duel, user_id)
-    if any(card.code not in getattr(duel, f"{side}_cards") for card in cards):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Cards are not in your duel hand")
+    hand = getattr(duel, f"{side}_cards")
+    if card.code not in hand:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Card is not in your duel hand")
     other = _other(duel, user_id)
     # Same lock order as POST /attacks; 404 if they sold everything since the request (forfeit is the way out).
     villages = {owner: await lock_village(db, owner) for owner in sorted([user_id, other])}
-    await settle_attack(db, request, bundle, cards, villages, user_id, other, duel_id=duel.id, duel_round=duel.round)
-    setattr(duel, f"{side}_cards", None)
-    duel.played = None
+    await settle_attack(
+        db, request, bundle, [card], villages, user_id, other,
+        charge_fee=len(hand) == HAND_SIZE, duel_id=duel.id, duel_round=duel.round,
+    )
+    setattr(duel, f"{side}_cards", [code for code in hand if code != card.code])  # a new list, so it is saved
 
-    if duel.opponent_cards is None:  # both have attacked: settle the round
-        stars = {attack.attacker_id: attack.stars for attack in await _round_attacks(db, duel)}
+    if _left(duel.opponent_cards) == 0:  # the opponent played last: settle the round
+        stars = {duel.challenger_id: 0, duel.opponent_id: 0}
+        for attack in await _round_attacks(db, duel):
+            stars[attack.attacker_id] += attack.stars
         mine, theirs = stars[duel.challenger_id], stars[duel.opponent_id]
         if mine == theirs:
             duel.status = "tied"
         else:
             duel.status = "done"
             duel.winner_id = duel.challenger_id if mine > theirs else duel.opponent_id
-    await db.commit()
-    return await _view(db, bundle, duel, user_id)
-
-
-@router.post("/{duel_id}/play", response_model=DuelView)
-async def play(
-    duel_id: UUID,
-    payload: DuelPlayInput,
-    user_id: str = Depends(current_user_id),
-    db: AsyncSession = Depends(get_db),
-    bundle: Bundle = Depends(get_bundle),
-):
-    """Show one of my first two cards before the attack, so the other player watches it land. Settles nothing.
-
-    order replaces what came after it, so a player who starts the turn over (a reload) shows the new cards.
-    """
-    duel = await _my_duel(db, duel_id, user_id, state="playing")
-    if _turn(duel) != user_id:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Not your turn")
-    shown = (duel.played or [])[: payload.order]
-    if payload.order > len(duel.played or []) or payload.card_code in shown:
-        raise HTTPException(422, "Show the cards in order, each once")
-    if payload.card_code not in getattr(duel, f"{_side(duel, user_id)}_cards"):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Cards are not in your duel hand")
-    duel.played = [*shown, payload.card_code]
     await db.commit()
     return await _view(db, bundle, duel, user_id)
 

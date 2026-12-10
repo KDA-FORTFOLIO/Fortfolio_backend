@@ -188,8 +188,6 @@ class Duel(Base):
     challenger_cards: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     opponent_cards: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     # Answers to "play again?" after a tie; null until given.
-    # Cards the player on turn has shown so far (all but the last), so the other player sees them land one by one.
-    played: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     challenger_rematch: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     opponent_rematch: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     winner_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
