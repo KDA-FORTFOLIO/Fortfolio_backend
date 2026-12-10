@@ -33,6 +33,8 @@ TOKEN_EXPIRED = "8005"
 KST = timezone(timedelta(hours=9))
 MIN_INTERVAL_SECONDS = 0.2  # Kiwoom's own examples space REST calls 0.2 s apart.
 RATE_LIMIT_WAITS = (1.0, 3.0, 6.0)
+# ka10095 refuses more codes than this in one call ([1634] 허용된 요청 개수를 초과하였습니다).
+BATCH_SYMBOLS = 100
 
 
 class KiwoomError(RuntimeError):
@@ -211,11 +213,15 @@ class KiwoomClient:
         return quote
 
     async def quotes(self, symbols: list[str]) -> list[Quote]:
-        """Current prices of many symbols in one call (관심종목정보요청 ka10095); a symbol Kiwoom skips is left out."""
-        data = await self.post(STOCK_INFO_PATH, "ka10095", {"stk_cd": "|".join(symbols)})
+        """Current prices of many symbols, BATCH_SYMBOLS per call (관심종목정보요청 ka10095); a symbol Kiwoom skips
+        is left out."""
         wanted = set(symbols)
-        rows = ((str(row.get("stk_cd") or "").split("_")[0], row) for row in data.get("atn_stk_infr") or [])
-        return [q for symbol, row in rows if symbol in wanted and (q := self._quote(symbol, row))]
+        quotes = []
+        for start in range(0, len(symbols), BATCH_SYMBOLS):
+            data = await self.post(STOCK_INFO_PATH, "ka10095", {"stk_cd": "|".join(symbols[start:start + BATCH_SYMBOLS])})
+            rows = ((str(row.get("stk_cd") or "").split("_")[0], row) for row in data.get("atn_stk_infr") or [])
+            quotes += [q for symbol, row in rows if symbol in wanted and (q := self._quote(symbol, row))]
+        return quotes
 
     @staticmethod
     def _quote(symbol: str, row: dict) -> Quote | None:
