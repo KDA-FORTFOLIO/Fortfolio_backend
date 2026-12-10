@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+from app.api.routes import duels
 from app.db.models import Duel
 from app.db.session import get_db
 from app.main import app
@@ -17,6 +18,12 @@ pytestmark = pytest.mark.anyio
 
 URL = "/api/v1/duels"
 NOT_DEALT = "midterm_ai_rout_2026"  # kept out of every test hand
+
+
+@pytest.fixture(autouse=True)
+def no_look_time(monkeypatch):
+    """Most tests play right away; the look time has its own test."""
+    monkeypatch.setattr(duels, "LOOK_SECONDS", 0)
 
 
 async def set_cards(duel_id, challenger, opponent):
@@ -227,7 +234,8 @@ async def test_each_hand_is_dealt_for_the_other_village(client):
     assert len({card["code"] for card in whale["my_cards"]}) == 8
 
 
-async def test_a_missed_minute_passes_the_turn(client):
+async def test_a_missed_minute_passes_the_turn(client, monkeypatch):
+    monkeypatch.setattr(duels, "LOOK_SECONDS", 10)
     await add_players("ant", "whale")
     for name in ("ant", "whale"):
         await seed_village(name)
@@ -241,6 +249,7 @@ async def test_a_missed_minute_passes_the_turn(client):
     # 10 seconds to look over the villages, then the minute
     assert timedelta(seconds=65) < deadline - datetime.now(timezone.utc) <= timedelta(seconds=70)
     await set_cards(duel["id"], THREE, THREE)
+    assert (await play(client, url, "ant", THREE[0])).status_code == 409  # no card while both look around
 
     await turn_began(duel["id"], 62)  # past the minute, inside the grace: still ant's turn
     assert (await client.get(url, headers=as_("whale"))).json()["turn"] == "ant"

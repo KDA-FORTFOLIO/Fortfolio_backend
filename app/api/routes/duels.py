@@ -342,6 +342,8 @@ async def attack(
     duel = await _my_duel(db, duel_id, user_id, state="playing")
     if _turn(duel) != user_id:
         raise HTTPException(status.HTTP_409_CONFLICT, "Not your turn")
+    if _started(duel) > datetime.now(timezone.utc):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Still looking over the villages")
     card = _card_or_404(bundle, payload.card_code)
     side = _side(duel, user_id)
     hand = getattr(duel, f"{side}_cards")
