@@ -358,17 +358,17 @@ async def test_tier_avatar_needs_a_recorded_achievement_and_stays_unlocked(clien
     assert (await client.put(profile, headers=headers, json={"icon": "tier_silver"})).status_code == 403
     assert (await client.put(profile, headers=headers, json={"icon": "tier_invalid"})).status_code == 422
 
-    await give_cash("collector", 5_000_000)
+    await give_cash("collector", 30_000_000)
     after = (await client.get(tier, headers=headers)).json()
     assert (after["tier"], after["best_tier"]) == ("gold", "gold")
     for icon in ("tier_silver", "tier_gold"):
         assert (await client.put(profile, headers=headers, json={"icon": icon})).json()["icon"] == icon
     assert (await client.put(profile, headers=headers, json={"icon": "tier_platinum"})).status_code == 403
 
-    await give_cash("collector", 25_000_000)  # 30M: the diamond floor, and the richest
+    await give_cash("collector", 970_000_000)  # 1B: the diamond floor, and the richest
     promoted = (await client.get(tier, headers=headers)).json()
     assert (promoted["tier"], promoted["best_tier"]) == ("master", "master")
-    await give_cash("collector", -29_000_000)
+    await give_cash("collector", -999_000_000)
     demoted = (await client.get(tier, headers=headers)).json()
     assert (demoted["tier"], demoted["best_tier"]) == ("bronze", "master")
     assert (await client.put(profile, headers=headers, json={"icon": "tier_master"})).json()["icon"] == "tier_master"
@@ -393,4 +393,4 @@ async def test_top_10_players_at_the_diamond_floor_are_heroes(client, monkeypatc
     assert [row["nickname"] for row in top] == ["p00", *[f"p{i:02d}" for i in range(11, 6, -1)]]
     assert (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p07"})).json()["tier"] == "master"
     under_floor = (await client.get("/api/v1/tier/me", headers={"X-Debug-User-ID": "p06"})).json()
-    assert (under_floor["tier"], under_floor["next_tier"], under_floor["next_tier_at"]) == ("bronze", "silver", "2000000")
+    assert (under_floor["tier"], under_floor["next_tier"], under_floor["next_tier_at"]) == ("bronze", "silver", "10000000")

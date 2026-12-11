@@ -184,7 +184,7 @@ async def test_hero_box_has_no_ceiling(client, market):
 
 async def test_tier_boxes_first_per_tier_reached_and_one_a_month(client, market):
     db, sessions = await _db()
-    add_cash(db, "me", Decimal(3_000_000), "seed_grant")  # silver (rank 1)
+    add_cash(db, "me", Decimal(12_000_000), "seed_grant")  # silver (rank 1)
     await db.commit()
     await sessions.aclose()
     assert (await client.get("/api/v1/tier/boxes", headers=ME)).json() == []

@@ -63,13 +63,15 @@ RAID_LOCK_SEED = 72467  # separate this advisory lock from other application loc
 TARGET_BUSY = "Target village is busy"  # the app matches on these two texts
 RESERVATION_EXPIRED = "Raid reservation expired"
 
-# shortcut: placeholder thresholds (total assets in won, cash included) until the team picks them.
+# Floors in total assets (won, cash included) are the brackets Korea Securities Depository uses for how much listed
+# stock individual investors hold (2026-12-11, docs/BACKEND_ROADMAP.md): at the end of 2025, 60.5 % held 10M won or
+# less, 76.8 % 30M or less, about 92 % 100M or less (end of 2023) and about 0.5 % over 1B.
 TIERS = [
     ("bronze", Decimal(0)),
-    ("silver", Decimal(2_000_000)),
-    ("gold", Decimal(5_000_000)),
-    ("platinum", Decimal(10_000_000)),
-    ("diamond", Decimal(30_000_000)),
+    ("silver", Decimal(10_000_000)),
+    ("gold", Decimal(30_000_000)),
+    ("platinum", Decimal(100_000_000)),
+    ("diamond", Decimal(1_000_000_000)),
 ]
 # The top tier (영웅 in the app) is the top HERO_COUNT players by total assets (2026-12-08), counting only those
 # at the diamond floor or above (2026-12-09): with too few rich players there are fewer than 10 heroes.
