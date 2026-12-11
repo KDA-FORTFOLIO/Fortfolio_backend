@@ -73,6 +73,8 @@ class DuelSummaryView(BaseModel):
     turn: str | None
     # When the turn passes with no stars if no card is played; null unless playing.
     turn_deadline: datetime | None
+    # Seconds from this response to turn_deadline, so the app need not trust the phone's clock.
+    turn_seconds_left: float | None
     created_at: datetime
 
 
@@ -162,6 +164,8 @@ async def _icons(db: AsyncSession, names: set[str]) -> dict[str, str | None]:
 
 
 def _summary(duel: Duel, icons: dict[str, str | None]) -> dict:
+    # null while the first attacker has not opened the duel yet: the minute has not started
+    deadline = _started(duel) + timedelta(seconds=TURN_SECONDS) if _turn(duel) and duel.turn_started_at else None
     return dict(
         id=duel.id,
         challenger=duel.challenger_id,
@@ -171,8 +175,8 @@ def _summary(duel: Duel, icons: dict[str, str | None]) -> dict:
         status=duel.status,
         round=duel.round,
         turn=_turn(duel),
-        # null while the first attacker has not opened the duel yet: the minute has not started
-        turn_deadline=_started(duel) + timedelta(seconds=TURN_SECONDS) if _turn(duel) and duel.turn_started_at else None,
+        turn_deadline=deadline,
+        turn_seconds_left=(deadline - datetime.now(timezone.utc)).total_seconds() if deadline else None,
         created_at=duel.created_at,
     )
 

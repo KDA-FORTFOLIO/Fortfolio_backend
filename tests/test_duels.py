@@ -246,6 +246,8 @@ async def test_a_missed_minute_passes_the_turn(client, monkeypatch):
     assert (await client.get(url, headers=as_("whale"))).json()["turn_deadline"] is None
     duel = (await client.get(url, headers=as_("ant"))).json()
     deadline = datetime.fromisoformat(duel["turn_deadline"])
+    left = (deadline - datetime.now(timezone.utc)).total_seconds()
+    assert abs(duel["turn_seconds_left"] - left) < 5
     # 10 seconds to look over the villages, then the minute
     assert timedelta(seconds=65) < deadline - datetime.now(timezone.utc) <= timedelta(seconds=70)
     await set_cards(duel["id"], THREE, THREE)

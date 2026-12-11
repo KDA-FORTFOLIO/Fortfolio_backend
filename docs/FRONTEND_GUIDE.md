@@ -614,7 +614,7 @@ localStorage.removeItem("token");
 ```json
 {
   "id": "…", "challenger": "개미왕", "challenger_icon": "battle", "opponent": "고래", "opponent_icon": null,
-  "status": "playing", "round": 1, "turn": "고래", "turn_deadline": "2026-12-10T05:01:00Z", "created_at": "…",
+  "status": "playing", "round": 1, "turn": "고래", "turn_deadline": "2026-12-10T05:01:00Z", "turn_seconds_left": 52.4, "created_at": "…",
   "challenger_stars": 2, "opponent_stars": 0,
   "winner": null, "forfeited_by": null,
   "challenger_rematch": null, "opponent_rematch": null,
@@ -626,6 +626,7 @@ localStorage.removeItem("token");
 - `turn`: 지금 공격할 사람 닉네임(`playing`일 때만, 아니면 `null`). 한 장 낼 때마다 바뀌어요. 상단 닉네임 표시는 **내 닉네임을 왼쪽**에 두고, `turn`인 쪽 테두리를 둘러 주세요.
 - `turn_deadline`: 지금 차례가 끝나는 시각(UTC). 남은 시간 = 이 시각 − 지금이에요. 카드를 내거나 시간이 지나 차례가 넘어가면 새 1분으로 바뀌어요. `playing`이 아니면 `null`이에요. 판의 첫 1분은 **먼저 공격하는 사람이 대전(`GET /duels/{id}`)을 열 때** 시작해서, 그 전에는 `playing`이어도 `null`이에요(수락한 사람이 먼저 들어와 기다려도 선공의 시간이 줄지 않아요). 그때 바로 1분이 흐르지 않고, **10초 둘러보는 시간** 뒤에 1분이 시작돼요: 첫 `turn_deadline`은 선공이 연 시각 + 70초예요. 남은 시간이 60초보다 많은 동안은 타이머를 1:00에 멈춰 두고 "○○님의 마을을 공략할 전략을 세워보세요"를 보여 주면 돼요. 이 10초 동안은 카드를 보여 주지 마세요: `attack`은 `409 Still looking over the villages`예요. 목록(`GET /duels`)에도 같이 와요.
   - 차례가 넘어갔는데 `attacks`가 늘지 않았으면 시간 초과로 넘어간 거예요("시간 초과" 표시).
+- `turn_seconds_left`: 응답을 만든 순간부터 `turn_deadline`까지 남은 초예요. 휴대폰 시계는 서버와 몇십 초씩 다를 수 있어서, 타이머는 이 값을 받은 시각에 더해서 세세요. `turn_deadline`이 `null`이면 같이 `null`이에요.
 - **마을 두 개 보여 주기:** 공격받는 마을(`turn`이 아닌 사람)을 메인 화면에, 공격하는 사람(`turn`)의 마을을 왼쪽 아래 작은 창에 두면 돼요. 두 마을 모두 대전 시작 때 `GET /villages/{challenger}`·`GET /villages/{opponent}`로 한 번씩 받아 두고, `turn`이 바뀔 때 두 자리만 바꿔 주세요. 공격으로 건물이 팔리면(`broken_buildings`) 그 마을만 다시 받으면 돼요.
 - `my_cards`: 아직 내지 않은 내 카드. 낸 카드만 빠지고(시간 초과로는 빠지지 않아요), 차례 3번을 다 쓰면(그리고 수락 전·판이 끝난 뒤에는) `[]`예요. 상대 카드는 오지 않아요.
 - `my_turns_left`: 이번 판에 남은 내 차례(처음 3). 카드를 내거나 시간 초과로 넘어가면 하나 줄어요.
