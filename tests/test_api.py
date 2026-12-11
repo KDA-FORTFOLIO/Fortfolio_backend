@@ -62,7 +62,7 @@ async def test_cards_come_from_bundle(client):
     assert (await client.get("/api/v1/cards/nope")).status_code == 404
 
 
-THREE = ["pandemic", "brexit_vote", "financial_crisis"]
+THREE = ["yen_carry_unwind", "brexit_vote", "financial_crisis"]
 
 
 def attack_body(defender_id="defender", cards=THREE):
@@ -71,7 +71,7 @@ def attack_body(defender_id="defender", cards=THREE):
 
 async def test_attack_flow(client):
     await seed_village("defender")
-    await give_hand("attacker", *THREE, "war_outbreak")
+    await give_hand("attacker", *THREE, "us_downgrade")
 
     response = await client.post("/api/v1/attacks", json=attack_body(), headers=ATTACKER)
     assert response.status_code == 201, response.text
@@ -104,13 +104,13 @@ async def test_attack_rejections(client):
     await give_hand("attacker", *THREE)
     own = await client.post("/api/v1/attacks", json=attack_body(), headers=DEFENDER)
     assert own.status_code == 422
-    for cards in (THREE[:2], [*THREE, "war_outbreak"], ["pandemic", "pandemic", "brexit_vote"]):
+    for cards in (THREE[:2], [*THREE, "us_downgrade"], ["yen_carry_unwind", "yen_carry_unwind", "brexit_vote"]):
         assert (await client.post("/api/v1/attacks", json=attack_body(cards=cards), headers=ATTACKER)).status_code == 422
     unknown = await client.post("/api/v1/attacks", json=attack_body(cards=["nope", *THREE[1:]]), headers=ATTACKER)
     assert unknown.status_code == 404
     nobody = await client.post("/api/v1/attacks", json=attack_body("ghost"), headers=ATTACKER)
     assert nobody.status_code == 404
-    not_dealt = await client.post("/api/v1/attacks", json=attack_body(cards=["war_outbreak", *THREE[1:]]), headers=ATTACKER)
+    not_dealt = await client.post("/api/v1/attacks", json=attack_body(cards=["us_downgrade", *THREE[1:]]), headers=ATTACKER)
     assert not_dealt.status_code == 409
 
 
@@ -127,7 +127,7 @@ async def test_hand_is_dealt_once_and_used_by_one_attack(client):
     assert again.status_code == 409  # the hand was used up; ask for a new one
     assert len((await client.get("/api/v1/hand/me", headers=ATTACKER)).json()) == 8
 
-    await give_hand("attacker", "pandemic", "card_removed_from_bundle")
+    await give_hand("attacker", "yen_carry_unwind", "card_removed_from_bundle")
     redealt = [c["code"] for c in (await client.get("/api/v1/hand/me", headers=ATTACKER)).json()]
     assert len(redealt) == 8 and "card_removed_from_bundle" not in redealt
 

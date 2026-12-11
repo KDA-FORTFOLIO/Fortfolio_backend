@@ -23,18 +23,18 @@ def point_impact(bundle, card_code, symbol):
 def test_published_bundle_cards(bundle):
     codes = [card.code for card in bundle.cards]
     # the original cards that passed stay first, in order
-    assert codes[:4] == ["tightening_shock", "financial_crisis", "pandemic", "war_outbreak"]
+    assert codes[:2] == ["tightening_shock", "financial_crisis"]
     kinds = [card.kind for card in bundle.cards]
     # low-confidence cards (all factor cards among them) are not published
-    assert (kinds.count("event"), kinds.count("sector"), kinds.count("factor")) == (45, 16, 0)
+    assert (kinds.count("event"), kinds.count("sector"), kinds.count("factor")) == (41, 16, 0)
     for card in bundle.cards:
         assert card.confidence in {"high", "medium"} and card.confidence_note
 
 
 def test_event_card_replays_the_real_sector_move(bundle):
-    card = bundle.card("pandemic")
+    card = bundle.card("yen_carry_unwind")
     model = bundle.stocks["005930"]
-    assert point_impact(bundle, "pandemic", "005930") == pytest.approx(math.expm1(model.beta * card.sector_moves[model.cell]))
+    assert point_impact(bundle, "yen_carry_unwind", "005930") == pytest.approx(math.expm1(model.beta * card.sector_moves[model.cell]))
 
 
 def test_sector_card_replays_the_real_sector_move(bundle):
@@ -60,7 +60,7 @@ def test_tightening_hits_growth_harder_than_telecom(bundle):
 
 
 def test_same_seed_replays_same_attack(bundle):
-    card = bundle.card("pandemic")
+    card = bundle.card("yen_carry_unwind")
     positions = [Position("005930", "삼성전자", 0.6), Position("003490", "대한항공", 0.4)]
     assert play_card(bundle, card, positions, seed=42) == play_card(bundle, card, positions, seed=42)
     other = play_card(bundle, card, positions, seed=43)

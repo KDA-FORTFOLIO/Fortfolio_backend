@@ -49,7 +49,7 @@ async def cash(client, headers=ME) -> Decimal:
 async def finish_tutorial(client, headers=ME):
     for path in ("start", "buy"):
         assert (await client.post(f"/api/v1/tutorial/{path}", headers=headers)).status_code == 200
-    assert (await client.post("/api/v1/tutorial/attack", json={"card_code": "pandemic"}, headers=headers)).status_code == 200
+    assert (await client.post("/api/v1/tutorial/attack", json={"card_code": "yen_carry_unwind"}, headers=headers)).status_code == 200
     assert (await client.post("/api/v1/tutorial/sell", headers=headers)).status_code == 200
 
 
@@ -65,7 +65,7 @@ async def test_tutorial_ends_with_1_200_000(client):
     [building] = (await client.get("/api/v1/portfolio/me", headers=ME)).json()["holdings"]
     assert building["name"] == "굳건주식" and Decimal(building["current_price"]) == Decimal("1000000")
 
-    body = (await client.post("/api/v1/tutorial/attack", json={"card_code": "pandemic"}, headers=ME)).json()
+    body = (await client.post("/api/v1/tutorial/attack", json={"card_code": "yen_carry_unwind"}, headers=ME)).json()
     assert body["won"] is True and Decimal(body["reward"]) == Decimal("100000")
     assert body["result"]["impact_details"] and body["step"] == "sell"
     village = (await client.get("/api/v1/portfolio/me", headers=ME)).json()
@@ -190,7 +190,7 @@ async def test_battle_valley_succeeds_on_one_card_and_pays_once(client, monkeypa
     assert (await client.post("/api/v1/quests/stage_11/attack", json={"card_codes": THREE}, headers=ME)).status_code == 409  # hand used up
     assert (await attack("stage_1", 1)).status_code == 409  # a quiz valley
     assert (await client.post("/api/v1/quests/nope/attack", json={"card_codes": THREE}, headers=ME)).status_code == 404
-    same = ["pandemic", "pandemic", "brexit_vote"]
+    same = ["yen_carry_unwind", "yen_carry_unwind", "brexit_vote"]
     assert (await client.post("/api/v1/quests/stage_11/attack", json={"card_codes": same}, headers=ME)).status_code == 422
 
 

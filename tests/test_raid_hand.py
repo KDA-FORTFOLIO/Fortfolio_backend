@@ -27,7 +27,7 @@ def ranked(positions):
 def test_focus_cards_are_the_fifteen_sector_cards():
     bundle = get_bundle()
     assert all(bundle.card(code).kind == "sector" and aimed_group(bundle.card(code)) for code in FOCUS_CARDS)
-    assert len(FOCUS_CARDS) == 15 and len(bundle.cards) - len(FOCUS_CARDS) == 46
+    assert len(FOCUS_CARDS) == 15 and len(bundle.cards) - len(FOCUS_CARDS) == 42
 
 
 def test_raid_hand_for_a_semiconductor_village():

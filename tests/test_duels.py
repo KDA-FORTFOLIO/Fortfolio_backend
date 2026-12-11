@@ -127,7 +127,7 @@ async def test_turns_alternate_tie_rematch_and_forfeit(client):
     url = f"{URL}/{duel['id']}"
     assert (await client.delete(url, headers=as_("ant"))).status_code == 409  # started: forfeit instead
     # Same village, same cards: same stars, so the round is a tie.
-    await set_cards(duel["id"], [*THREE, "war_outbreak"], THREE)
+    await set_cards(duel["id"], [*THREE, "us_downgrade"], THREE)
 
     assert (await play(client, url, "whale", THREE[0])).status_code == 409  # ant goes first
     assert (await play(client, url, "ant", NOT_DEALT)).status_code == 409  # not in ant's hand
@@ -185,7 +185,7 @@ async def test_more_stars_wins(client):
         await seed_village(name)
     duel = await start(client)
     url = f"{URL}/{duel['id']}"
-    other = ["war_outbreak", "brexit_vote", "svb_collapse"]
+    other = ["us_downgrade", "brexit_vote", "svb_collapse"]
     await set_cards(duel["id"], THREE, other)
     before = await cash(client, "ant")
     done = await play_round(client, url, THREE, other)

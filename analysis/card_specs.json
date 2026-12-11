@@ -64,72 +64,6 @@
       ]
     },
     {
-      "code": "pandemic",
-      "name": "팬데믹",
-      "kind": "event",
-      "event_type": "acute",
-      "rarity_factor": "kospi",
-      "summary": "봉쇄 → 수요·공급 붕괴 → 공포",
-      "event": "전염병 확산으로 각국이 국경과 도시를 봉쇄",
-      "commentary": "전염병으로 도시와 국경이 닫히자 공포가 시장을 덮쳤습니다. 유가가 반 토막 나고 외국인이 빠져나가며 마을 전체가 무너졌습니다.",
-      "baseline": {
-        "label": "2020년 2~3월 코로나",
-        "start": "2020-02-19",
-        "end": "2020-03-19"
-      },
-      "causal_chain": [
-        {
-          "cause": "이동·생산 중단 → 수요 급감",
-          "effect": "유가 {oil} (사우디-러시아 증산 경쟁도 겹침)"
-        },
-        {
-          "cause": "공포 확산 → 위험자산 투매",
-          "effect": "나스닥 {nasdaq}, VIX {vix}"
-        },
-        {
-          "cause": "외국인 이탈",
-          "effect": "원/달러 {usdkrw}, 한국고유 {kr}"
-        },
-        {
-          "cause": "경기 부양 기대 → 금리 하락",
-          "effect": "금리 {rate}"
-        }
-      ]
-    },
-    {
-      "code": "war_outbreak",
-      "name": "전쟁 발발",
-      "kind": "event",
-      "event_type": "acute",
-      "rarity_factor": "oil",
-      "summary": "분쟁 → 에너지 공급 차질 → 위험 회피",
-      "event": "산유국이 얽힌 지역에서 전쟁 발발",
-      "commentary": "전쟁으로 원유 공급이 막힐 거라는 공포에 유가가 치솟고, 외국인이 빠져나가며 원화가 약해졌습니다. 한국 시장 전체의 움직임은 작았습니다.",
-      "baseline": {
-        "label": "2022년 2~3월 러시아-우크라이나",
-        "start": "2022-02-23",
-        "end": "2022-03-15"
-      },
-      "causal_chain": [
-        {
-          "cause": "원유·가스 공급 차질",
-          "effect": "유가 {oil}"
-        },
-        {
-          "cause": "위험 회피 → 외국인 자금 이탈",
-          "effect": "원/달러 {usdkrw}, 한국고유 {kr}, VIX {vix}"
-        },
-        {
-          "cause": "위험자산 매도",
-          "effect": "나스닥 {nasdaq}"
-        },
-        {
-          "cause": "안전자산 쏠림",
-          "effect": "금리 {rate}"
-        }
-      ]
-    },
-    {
       "code": "supply_oil_shock",
       "name": "공급발 유가 쇼크",
       "kind": "event",
@@ -449,35 +383,6 @@
       ]
     },
     {
-      "code": "sept11",
-      "name": "9·11 테러",
-      "kind": "event",
-      "event_type": "acute",
-      "rarity_factor": "kospi",
-      "summary": "미국 본토 테러 → 공포 매도",
-      "event": "미국 뉴욕과 워싱턴에서 동시다발 테러가 일어남",
-      "commentary": "미국 본토가 공격받자 다음 날 한국 시장이 하루 만에 크게 빠졌습니다. 미국 증시는 나흘 동안 문을 닫았고, 불확실성이 공포를 키웠습니다.",
-      "baseline": {
-        "label": "2001년 9·11 테러",
-        "start": "2001-09-11",
-        "end": "2001-09-17"
-      },
-      "causal_chain": [
-        {
-          "cause": "테러 공포 → 위험자산 투매",
-          "effect": "한국고유 {kr}, VIX {vix}"
-        },
-        {
-          "cause": "미국 증시 휴장 뒤 재개장",
-          "effect": "나스닥 {nasdaq}"
-        },
-        {
-          "cause": "안전자산 선호",
-          "effect": "금리 {rate}, 원/달러 {usdkrw}, 유가 {oil}"
-        }
-      ]
-    },
-    {
       "code": "card_crisis",
       "name": "분식회계·카드채 위기",
       "kind": "event",
@@ -610,35 +515,6 @@
         },
         {
           "cause": "세계 경기 둔화 우려",
-          "effect": "유가 {oil}, 금리 {rate}"
-        }
-      ]
-    },
-    {
-      "code": "tohoku_quake",
-      "name": "동일본 대지진",
-      "kind": "event",
-      "event_type": "acute",
-      "rarity_factor": "kospi",
-      "summary": "일본 대지진·원전 사고 → 공포 매도",
-      "event": "일본 동북부에 대지진과 쓰나미가 일어나고 원전 사고가 이어짐",
-      "commentary": "일본 대지진과 후쿠시마 원전 사고로 공포가 커지면서 며칠 동안 한국 시장도 흔들렸습니다. 다만 충격은 짧았습니다.",
-      "baseline": {
-        "label": "2011년 3월 동일본 대지진",
-        "start": "2011-03-10",
-        "end": "2011-03-15"
-      },
-      "causal_chain": [
-        {
-          "cause": "원전 사고 공포",
-          "effect": "한국고유 {kr}, VIX {vix}"
-        },
-        {
-          "cause": "위험 회피",
-          "effect": "원/달러 {usdkrw}, 나스닥 {nasdaq}"
-        },
-        {
-          "cause": "세계 경기 우려",
           "effect": "유가 {oil}, 금리 {rate}"
         }
       ]
